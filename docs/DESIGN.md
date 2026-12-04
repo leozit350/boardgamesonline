@@ -1,0 +1,560 @@
+# Board Games Online: design
+
+Board Games Online is a hub of browser board games, built like its sister project Card Games
+Online: an npm-workspaces monorepo with one pure engine package per game, one Cloudflare Worker
+(Durable Objects, WebSocket rooms) for online play, and one static Vite + Preact site on GitHub
+Pages with a hash-routed hub. Every game has online rooms, quick play with drop-in/drop-out bots,
+and a solo mode against bots that runs entirely in the browser. All names, text and art are
+original.
+
+The first game is **Some Up Ship** (id `some-up-ship`, package `@bgo/some-up-ship-engine`), an
+unofficial re-implementation of the rules of a 2013 satirical board game. Its original title
+appears only in the credit line (README game section and `GAME_META.credit`, shown in the game's
+footer). Everywhere else (UI, code, comments, commits) it is "Some Up Ship".
+
+Status: **phase 1** (this document, root scaffolding, the engine with tests) is done.
+**Phase 2** (worker) and **phase 3** (web) are specified in the last sections and are built from
+this document.
+
+## Repository layout
+
+```
+package.json                   workspaces: packages/*, apps/*; scripts test, typecheck, dev, dev:web, dev:worker
+tsconfig.base.json             shared compiler options (strict, ES2022, Bundler resolution, noEmit)
+packages/some-up-ship-engine   @bgo/some-up-ship-engine: pure TypeScript rules, bots, mini-games, protocol types
+  src/types.ts                   game contract: state, actions, pending decisions, events, views
+  src/protocol.ts                WebSocket + HTTP contract (incl. real-time dare messages)
+  src/constants.ts               every number, plus HOUSE_RULES (all defaults for unknown rules)
+  src/meta.ts                    GAME_META: id, name, tagline, player range, credit line
+  src/board.ts                   44 spaces, home bases
+  src/stocks.ts                  6 companies, market strip, needle bounce, stock-card display split
+  src/realEstate.ts              4 deeds        src/trophies.ts   8 trophies
+  src/cards.ts                   32 Hustle cards (text + effect data)
+  src/rules.ts                   pure calculations (prices, net worth, tax, lease, pill amount...)
+  src/game.ts                    createGame / applyAction / isLegal / toAct (the turn engine)
+  src/legal.ts                   legalActions (representative enumeration)
+  src/view.ts                    viewFor
+  src/bot.ts                     chooseBotAction (easy / normal / hard)
+  src/botDelay.ts                bot pacing shared by worker and solo
+  src/minigames/                 one file per dare kind + registry.ts (sessions, simulateDare)
+  test/                          vitest (120 s timeout; vitest.config.mjs)
+apps/worker                    (phase 2) Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/..., /api/stats
+apps/web                       (phase 3) Vite + Preact: hub, games/registry.ts, games/some-up-ship/
+docs/DESIGN.md                 this file
+```
+
+Tooling (copied from the sister project): TypeScript 7 (`tsc -v` = 7.x), vitest with
+`testTimeout: 120_000` (CI runners are slow), engine tsconfig has `"lib": ["ES2022"], "types": []`
+(no DOM, no Node), `clone()` (JSON round-trip) instead of `structuredClone`, mulberry32 RNG whose
+state is stored in the game state, no `Math.random` in the engine (bots take an `rng` argument).
+Bot timing asserts must be skipped when `CI` is set.
+
+Commands:
+
+```sh
+npm install
+npm test                                     # engine tests
+npm run typecheck                            # tsc -p each package (add apps when they exist)
+```
+
+When adding a package, add it to the root `test` and `typecheck` scripts.
+
+## Routing and hub (phase 3)
+
+Hash routing (Pages needs no rewrites). `#/` is the hub. `#/<gameId>/...` is handed to the game
+named in `apps/web/src/games/registry.ts`: `app.tsx` finds the `GameEntry`, calls its `load()`
+(a dynamic `import()`, so each game is its own chunk) and renders the default export with
+`{ path, query }`. Some Up Ship routes: `#/some-up-ship` (home), `#/some-up-ship/room/CODE`,
+`#/some-up-ship/solo?n=3&level=normal` (`levels=` per bot optional). `document.title` is "Board
+Games Online" on the hub and "Some Up Ship — Board Games Online" in the game.
+
+The hub shows one card per `GameEntry` (`id`, `name`, `tagline`, `players`, `route`, `Thumb`,
+`statsKey`, `load`), with a live badge from `GET /api/stats` (fetched on load and every 10 s while
+visible; hidden if the request fails). Footer: AI disclosure and GitHub link.
+
+## Adding a new game
+
+1. **Engine:** `packages/<id>-engine` (`@bgo/<id>-engine`), pure rules, bots, protocol types, tests;
+   add it to the root `test` and `typecheck` scripts.
+2. **Web:** `apps/web/src/games/<id>/` with `index.tsx` (default export taking `{ path, query }`,
+   does its own sub-routing, imports its own `style.css`), `Thumb.tsx`, `routes.ts`. Links start
+   with `#/<id>`. Use `../../shared/*` only; never import from another game.
+3. **Registry:** one `GameEntry` in `apps/web/src/games/registry.ts`.
+4. **Worker:** own Durable Object classes (declared in `wrangler.toml` with their own migration
+   tag, exported from `src/index.ts`, added to `Env`), routes under `/api/<id>/...`, and an entry in
+   `GET /api/stats` as `games["<id>"] = { playersOnline, joinable }` from a cheap lobby DO call.
+5. **Tests and docs:** engine tests, a smoke script `apps/worker/scripts/smoke-<id>.mjs`, a README
+   section with any credits, and the AI disclosure kept in the README.
+
+Parallel agents conflict only in shared registration files (`index.ts`, `env.ts`,
+`wrangler.toml`, `registry.ts`, package.json files, README, this file): resolve by keeping both
+sides; give each agent its own migration tag and dev ports up front.
+
+---
+
+## Some Up Ship rules (authoritative for `packages/some-up-ship-engine`)
+
+All numbers live in `src/constants.ts` and the data files; this section explains them.
+
+### Components
+
+- **Board:** a ring of 44 spaces (4 corners + 10 per side), indices 0..43 clockwise starting at the
+  bottom-left corner (`src/board.ts`). Each space prints a **needle move** (Up n / Down n) and an
+  **arrow** (direction of the next move from that space: `cw` = index + 1, `ccw` = index - 1, or
+  `both` on Payday, where the player chooses).
+- **Companies** (`src/stocks.ts`), each with a linear price row on the market strip:
+
+  | id | Name | Colour | Price at needle p | Range |
+  |---|---|---|---|---|
+  | glitterpit | Glitterpit Mining | yellow | 106 - 4p | 30..182 |
+  | tincan | Tin Can Records | green | 67 - 3p | 10..124 |
+  | flopbuster | Flopbuster Pictures | charcoal | 67 + 3p | 10..124 |
+  | blandco | Blandco Holdings | purple | 39 - p | 20..58 |
+  | boxwell | Boxwell Supply | blue | 56 + 2p | 18..94 |
+  | skyhigh | Skyhigh Air | orange | 106 + 4p | 30..182 |
+
+- **Market needle:** one marker for all six rows, position p in -19..19 (39 columns, 0 = start,
+  p > 0 = "Up"). Moving past an end bounces: the remaining steps count back the other way
+  (`moveNeedle`).
+- **Shares:** 1,450 per company (the stock-card set is 30×1, 4×10, 4×20, 2×50, 2×100, 2×500).
+  Shares are integers per player; the Bank's supply is 1,450 minus all holdings, and nothing can
+  be bought (or received) beyond it. Cards are display only (`shareCards()`).
+- **Money:** unlimited Bank. Each player starts with **$5,000**. The **Jackpot Jar** starts with
+  **$2,000**.
+- **Deeds** (`src/realEstate.ts`); lease by stories built (ground, 1, 2, 3, penthouse = 4+):
+
+  | id | Name | Space | Price | Leases | Per story | Mortgage |
+  |---|---|---|---|---|---|---|
+  | penthouse | Penthouse Plaza Realty | 4 | 1,100 | 490/590/840/1,010/1,260 | 190 | 550 |
+  | ladder | Ladder & Sons Construction | 16 | 1,000 | 450/550/800/950/1,100 | 150 | 500 |
+  | blueprint | Blueprint Bros. Architects | 26 | 900 | 410/510/760/890/940 | 110 | 450 |
+  | monolith | Monolith Holdings | 37 | 1,250 | 550/650/900/1,100/1,500 | 250 | 625 |
+
+  16 story blocks in total. Lease multiplier by deeds the owner holds: 1×, 2×, 3×, 5× (for 4).
+- **Trophies** (`src/trophies.ts`), 8, interchangeable: Private Submarine, Volcano Lair, Moon
+  Crater Naming Rights, Twelve-Foot Self-Portrait, Racehorse Named After You, Vintage Rocket
+  Collection, Celebrity Chef on Retainer, Diamond-Studded Yacht.
+- **Hustle cards:** 32 (`src/cards.ts`, listed below).
+- **Home bases** (one per seat, 2 players use opposite corners): seat 0 Duchess Penny Pinchworth
+  (bottom-left, enters on 43), seat 1 Bud Lunchpail (top-right, 21), seat 2 Slick Vinnie Velour
+  (top-left, 10), seat 3 Thaddeus Goldworthy IV (bottom-right, 32).
+- **Bust badge:** worn after going bankrupt (for the rest of the game; cosmetic plus charity).
+- **Bitter Pill:** one per player per game (metaphorical).
+
+### The 44 spaces
+
+| Idx | Type | Name | Dividend | Needle | Arrow |
+|---|---|---|---|---|---|
+| 0 | meltdown (corner) | Market Meltdown | | Down 15 | cw |
+| 1 | trophyShop | Trophy Shop | | Up 3 | cw |
+| 2 | meeting | Glitterpit Mining Board Meeting | | Up 1 | cw |
+| 3 | company | Blandco Holdings | 9 | Up 3 | cw |
+| 4 | realEstate | Penthouse Plaza Realty | | Up 4 | cw |
+| 5 | meeting | Flopbuster Pictures Board Meeting | | Up 2 | cw |
+| 6 | company | Tin Can Records | 12 | Up 3 | ccw |
+| 7 | showdown | Showdown | | Down 4 | ccw |
+| 8 | hustle | Hustle | | Down 2 | cw |
+| 9 | meeting | Skyhigh Air Board Meeting | | Up 1 | ccw |
+| 10 | company (Vinnie's entry) | Boxwell Supply | 5 | Down 4 | cw |
+| 11 | audit (corner) | Audit Day | | Up 15 | cw |
+| 12 | company | Flopbuster Pictures | 10 | Up 2 | cw |
+| 13 | company | Tin Can Records | 3 | Down 1 | cw |
+| 14 | trophyShop | Trophy Shop | | Down 3 | ccw |
+| 15 | openMarket | Open Market | | Down 2 | cw |
+| 16 | realEstate | Ladder & Sons Construction | | Up 2 | cw |
+| 17 | company | Glitterpit Mining | 13 | Down 4 | cw |
+| 18 | hustle | Hustle | | Down 1 | cw |
+| 19 | company | Skyhigh Air | 4 | Up 2 | cw |
+| 20 | meeting | Boxwell Supply Board Meeting | | Down 3 | cw |
+| 21 | company (Bud's entry) | Tin Can Records | 6 | Down 2 | cw |
+| 22 | highRoller (corner) | High Roller Lounge | | Down 15 | cw |
+| 23 | company | Blandco Holdings | 4 | Up 1 | cw |
+| 24 | company | Flopbuster Pictures | 7 | Down 1 | ccw |
+| 25 | trophyShop | Trophy Shop | | Down 4 | cw |
+| 26 | realEstate | Blueprint Bros. Architects | | Down 1 | cw |
+| 27 | hustle | Hustle | | Down 1 | cw |
+| 28 | company | Boxwell Supply | 9 | Up 2 | cw |
+| 29 | jackpot | Jackpot Jar | | Down 1 | cw |
+| 30 | company | Glitterpit Mining | 4 | Up 2 | cw |
+| 31 | meeting | Blandco Holdings Board Meeting | | Down 1 | cw |
+| 32 | company (Thaddeus's entry) | Skyhigh Air | 14 | Up 3 | ccw |
+| 33 | middleman (corner) | Middleman's Cut | | Up 15 | cw |
+| 34 | company | Flopbuster Pictures | 6 | Up 1 | ccw |
+| 35 | company | Blandco Holdings | 4 | Up 2 | cw |
+| 36 | trophyShop | Trophy Shop | | Down 2 | cw |
+| 37 | realEstate | Monolith Holdings | | Down 2 | ccw |
+| 38 | payday | Payday | | none | both |
+| 39 | company | Skyhigh Air | 11 | Down 1 | cw |
+| 40 | hustle | Hustle | | Down 4 | cw |
+| 41 | company | Glitterpit Mining | 4 | Up 2 | cw |
+| 42 | meeting | Tin Can Records Board Meeting | | Down 1 | cw |
+| 43 | company (Duchess's entry) | Boxwell Supply | 5 | Up 2 | cw |
+
+Totals: 18 company spaces (3 per company), 6 Board Meetings (1 per company), 4 deeds, 4 Trophy
+Shops, 4 Hustle, Open Market, Showdown, Jackpot Jar, Payday, 4 corners.
+
+### Turn
+
+1. **Before rolling** (pending `preRoll`) the player may, in any order and any number of times:
+   sell shares to the Bank at the **current board price** (`sellStock`), build stories (`build`),
+   mortgage (`mortgage`) or lift a mortgage (`unmortgage`), redeem a hocked trophy (`redeem`),
+   play Corporate Raider (`raid`), and declare victory (`declare`). Then `roll`.
+2. **Roll two dice** and move that many spaces in the direction of the arrow of the space you
+   stand on. On Payday you choose the direction (`roll { dir }`). From a home base (start of the
+   game, after bankruptcy) the base's entry space counts as step 1 and **its** arrow sets the
+   direction for the rest of the move. Pawns may share spaces.
+3. **Passing** Payday (any space of the path except the last) pays $1,000; **landing** on it also
+   pays $1,000.
+4. **On landing**, the needle moves by the space's Up/Down number (corners move it 15), then the
+   space is resolved (below). Prices used on the space are the post-move prices.
+5. Debts created by the landing are paid (see Paying). If the player went bankrupt, the turn ends.
+6. **Doubles:** roll again (pending `preRoll` again, so selling is allowed again), with no cap.
+   Whenever **anyone** rolls doubles, every Bust-badge player who has received less than $2,000
+   charity since going bankrupt gets $1,000 from the Bank.
+7. Otherwise the player gets pending `turnEnd`: the same voluntary actions except selling shares
+   (build, mortgage, unmortgage, redeem, raid, declare), then `endTurn`. Play passes to the left
+   (seat + 1). A player with `skipTurns > 0` loses that turn (counter decremented, event `skipTurn`).
+
+### Spaces
+
+- **Company space:** if you already hold shares of that company, the Bank pays you the printed
+  dividend × the shares you held on landing. Then either buy any number of that company's shares
+  at the post-move price (`buyShares { company, shares >= 1 }`, one purchase) or `decline`, which
+  **draws a Hustle card**.
+- **Board Meeting:** `attend` = buy 1 share at the board price, roll one die, and receive
+  roll × (all your shares of that company, including the new one) additional shares (capped by the
+  Bank's supply). No dividend. `decline` draws a Hustle card.
+- **Deed:** unowned: `buyDeed` at its price, or `decline` and it goes to **auction** (start $750,
+  the lander may not bid). Owned by another player: pay the lease (stories capped at 4) × the
+  owner's multiplier, unless the deed is mortgaged or **you own the single tallest building**
+  (strictly more stories than any building of any other owner; ties exempt nobody). Your own deed:
+  nothing.
+- **Trophy Shop** (if trophies remain in the Bank): `buyTrophy { trophy }` for $2,000, or `decline`
+  and the first unsold trophy goes to **auction** (start $1,500, the lander may not bid).
+- **Open Market:** buy any number of shares of any companies at board price (`buyShares`
+  repeatedly), then `done`. Bank only.
+- **Hustle:** draw a card.
+- **Market Meltdown / Middleman's Cut:** pay $10 per share you hold (all companies) to the Jar.
+- **Audit Day:** pay 20% (rounded down) of cash + unmortgaged deeds at list (price + stories ×
+  per-story price) + unhocked trophies at $2,000 each, to the Jar. Shares are not taxed.
+- **Jackpot Jar:** take the whole Jar (landing only).
+- **Payday:** $1,000; choose the direction of your next move.
+- **High Roller Lounge:** `bankBet { stake }`: you roll two dice, then the Bank rolls two; higher
+  wins (ties re-roll); a win is paid by the Bank, a loss goes to the Jar. Or `challenge
+  { opponents, stake }`: each invited opponent (in seat order) accepts or declines (`respond`); an
+  opponent who cannot cover the stake declines automatically. Everyone in rolls two dice, highest
+  takes the pot (each other player pays the winner the stake; ties for the top re-roll). Or
+  `decline`. Stakes are money, 1..your cash.
+- **Showdown:** `challenge { opponents, stake }`: the chosen opponents **must** play. Everyone
+  rolls one die (ties for the top re-roll); every other participant owes the winner the stake (paid
+  through the normal debt process, so it can force sales or bankruptcy). Stake 1..challenger's
+  cash, money only. Or `decline`.
+
+### Auctions
+
+Bidding goes round the table from the lander's left, skipping the lander. Each bidder either
+`bid { amount }` (first bid at least the start price, then at least high + $50, never above their
+cash) or `pass` (out for good). Players who cannot afford the minimum are dropped automatically.
+The last bidder standing pays the Bank; with no bids the item stays unsold. Cash only.
+
+### Paying debts, forced sales, bankruptcy
+
+Every payment that might fail is a **debt** `{ from, to (seat | bank | jar), amount, reason,
+waivable }` queued and processed in order:
+
+- If the debtor holds a **Loophole** and the debt is a fine, fee or tax (`waivable`), they decide
+  (pending `raise`): `useLoophole` (pay nothing, card returns to the deck) or pay.
+- If cash covers it, it is paid immediately.
+- If cash plus everything they could raise (`liquidationValue`) cannot cover it, the debtor goes
+  **bankrupt** right away.
+- Otherwise pending `raise`: `sellStock` (forced sale at the company's **lowest** board price),
+  `mortgage`, `hock` (a trophy, $1,000), and `pay` once cash covers it (paid automatically as soon
+  as cash covers it when no Loophole choice exists).
+
+**Mortgage:** value = half the deed price + half the stories' cost; no leases and no tax while
+mortgaged; no building on it; lift it for value + 10% (rounded up). **Hock:** $1,000 per trophy,
+only while raising cash; redeem any time on your turn for $2,200; hocked trophies are not taxed.
+
+**Bankruptcy:** all cash, shares, deeds (stories return to the box), trophies and keeper cards
+go back to the Bank (creditors get nothing); the pawn goes back to its home base; the player wears
+the Bust badge for the rest of the game and keeps playing (charity, see Turn step 6). Any further
+debts of that player are dropped.
+
+### Hustle cards
+
+Our wording is in `src/cards.ts`. Effects (fines go to the Jar; "waivable" = Loophole works):
+
+| id | Title | Effect |
+|---|---|---|
+| regatta | Smooth Sailing | +$1,000 |
+| photoFinish | Photo Finish | +$1,500 |
+| elbows | Elbows on the Table | duel: Arm Wrestle vs 1 opponent, $1,000 |
+| serialBluffer | Serial Bluffer | duel: Bluff Poker vs 1 opponent or all, $1,000 |
+| gala | Gala of Generosity | give the Bank half (rounded down) of cash, of each holding, of trophies and of deeds |
+| golfCarts | Carbon Footprint | pay $1,000 fine, or Push-Up Penance (fail = pay the fine) |
+| goodTiming | Suspiciously Good Timing | pay $1,000 fine, or skip your next turn |
+| knuckles | Bare-Knuckle Boardroom | duel: Knuckles vs 1 opponent, $2,000 |
+| roommate | Old Roommate | buy any number of Skyhigh Air shares at $30 |
+| allThumbs | All Thumbs | duel: Thumb War vs 1 opponent, $500 |
+| raider | Corporate Raider | keeper: on your turn buy some or all of one opponent's shares (any companies) at each company's lowest board price, paid to that opponent |
+| mismatchedSocks | Mismatched Socks | skip your next turn, or pay $750 fine |
+| unblinking | Unblinking Ambition | duel: Staring Contest vs 1 opponent, $1,000 |
+| lostWallet | Good Samaritan | +$1,000 |
+| companySong | Company Song | One-Foot Anthem (fail = skip your next turn), or skip your next turn |
+| loophole | Loophole | keeper: cancels one fine, fee or tax |
+| softLanding | Soft Landing | sell all your Blandco shares at $58 |
+| memoryLane | Memory Lane | duel: Alphabet Chain vs 1 or more opponents, $1,000 |
+| doubleOrNothing | Double or Nothing | optional: pick a holding, coin flip: heads lose it all, tails double it (capped by supply) |
+| jetpack | Jetpack Rental | move to any space; it is resolved as a landing (needle, effect), no Payday for passing |
+| lever | Hand on the Lever | move the needle 20 up or down (your choice) |
+| badHaircut | Bad Haircut | sell all of your most valuable holding (at board price) at its lowest board price |
+| switcheroo | Switcheroo | swap everything with the player on your left (cash, shares, deeds, trophies, keepers, pawn, home base, badge, charity, skip counter, used pill) |
+| earlyPayday | Payday Came Early | +$1,000 |
+| rockPaperShares | Rock, Paper, Shares | duel: Rock-Paper-Scissors vs 1 opponent, $1,000 |
+| surpriseDividend | Surprise Dividend | +$1,000 |
+| towed | Valet Trouble | pay $500 fine |
+| rumourMill | Rumour Mill | needle Up 5 |
+| coldFeet | Cold Feet | needle Down 5 |
+| perfectTiming | Perfect Timing | optional: sell all of one holding at its highest board price |
+| officePool | Office Pool | +$1,000 |
+| viralCat | Viral Video | +$1,000 |
+
+Draw from the top; non-keepers go to the bottom; keepers are held face up (public) until used,
+then go to the bottom. A **duel** card asks the drawer to `challenge { opponents }` (no stake; the
+card sets it), then a **dare** starts (next section). In a duel each loser pays each winner the
+stake (as debts); with no winners or no losers (a draw) nothing is paid. Penance cards use
+`choose { option }` with the card's options (`pay` / `skip` / `penance` / `perform`).
+
+### Dares (real-time mini-games)
+
+When a card starts a mini-game the engine sets pending `{ kind: "dare", seat: HOST, dare }`,
+`dare = { id, kind, mode: "duel" | "penance", challenger, participants, stake, failPenalty, card,
+seed, timeLimitMs }`. The turn engine waits; only the host may then submit
+`{ type: "dareResult", winners: number[] }` (seats; `applyAction(state, HOST, ...)`, HOST = -1).
+Duel: losers = participants not in winners; each loser owes each winner `stake`. Penance: the
+challenger succeeded iff they are in `winners`; on failure `pay` adds a waivable fine of `stake`
+to the Jar, `skip` adds a skipped turn.
+
+The mini-games themselves are NOT part of the turn engine. Each lives in
+`src/minigames/<kind>.ts` as a deterministic fixed-step simulation (`MiniGame` interface in
+`src/minigames/types.ts`): `init(players, seed)`, `parseInput(raw)` (validates untrusted input),
+`input(state, p, input)`, `step(state)` (one tick = `TICK_MS` = 50 ms), `timeout(state)`,
+`view(state, p)` (hides secrets), `bot(state, p, level, rng)`. Participant index p is the position
+in `dare.participants` (0 = challenger). `registry.ts` wraps them as sessions
+(`startSession`, `sessionInput`, `sessionStep`, `sessionBots`, `sessionView`, `sessionWinners`)
+and `simulateDare(dare, levels)` runs a whole dare with bots (used when every participant is a
+bot, and in tests). Every game has a hard tick cap (`maxTicks`); `dare.timeLimitMs` = cap × 50 ms
++ 5 s grace.
+
+| kind | Players | Inputs | How it plays | Win | Timeout result |
+|---|---|---|---|---|---|
+| armWrestle | 2 | `pull {amount}` = absolute drag distance along the arm (scrubbing back and forth) | 3 s countdown, then each tick power = pull (capped 30/tick) × stamina factor; stamina drains with power, recovers at rest; angle moves by the power difference | angle reaches ±100 (pin) | whoever is ahead by > 5, else draw |
+| thumbWar | 2 | `move {x}`, `pin`, `wiggle` | thumbs slide at limited speed; `pin` works if within 0.1 and not cooling down (miss = cooldown); pinned player escapes with 10 wiggles (1 per tick) | hold a pin 1.5 s | more total pin time, else draw |
+| knuckles | 2 | `strike`, `feint` (attacker), `dodge` (defender) | wind-up 450 ms (strike) or 200 ms (feint), indistinguishable to the defender; dodge a strike = attack passes; dodge with nothing coming or during a feint = flinch, free hit; no strike within 3 s = attack passes | 5 hits | more hits, else draw |
+| staringContest | 2 | `hold`, `release`, `moved` | press and hold during the 3 s countdown; afterwards any release or reported movement/click/key is a blink; seeded distractions appear | the other blinks first (or isn't holding at go) | draw (30 s) |
+| bluffPoker | 2-4 | `bid {count, digit}`, `challenge` | each sees only their own 8-digit serial; bids must rise (count, then digit rank 2..9, 0, 1); when all others challenge in a row, reveal; 15 s per turn (timeout = challenge, or opening bid) | true bid: bidder; false: everyone else | resolve the standing bid, else draw |
+| alphabetChain | 2-4 | `pick {word}` | on your turn recite the hidden chain word by word from 4 options per letter, then add the next letter's word from 3 options; 8 s per pick; a miss knocks you out | last one standing | everyone still in (draw if nobody out) |
+| rps | 2 | `throw {hand}` | hidden throws, 5 s per round, no throw = round lost, ties replay | first to 2 | more round wins, else draw |
+| pushUp | 1 | `tap` | 2 s countdown, 10 s to tap 50 times (one tap counted per tick) | 25 push-ups | fail |
+| oneFootAnthem | 1 | `lean {x}` (-1..1) | an unstable tilt with growing seeded gusts; lean to counter; 12 s anthem | stay up | success if still standing |
+
+Bot strategies (per level easy/normal/hard): arm wrestle = pull strength and stamina pacing;
+thumb war = chase/flee, pin and wiggle rates; knuckles = feint rate, reaction delay (3-10 / 3-8 /
+4-7 ticks), miss chance; staring = blink hazard per tick (doubled on distraction ticks); bluff
+poker = binomial estimate from its own serial only, with noise; alphabet = per-word recall
+accuracy 90 / 95.5 / 98.5%; rps = random / beat-most-frequent / beat-the-switch; push-up = tap
+rate; anthem = PD controller with noise. Bots receive the full mini-game state on the host but
+each strategy uses only what that player could know.
+
+### Declaring victory and the Bitter Pill
+
+- **Net worth** = cash + shares at board price + property cash-out + trophy cash-out.
+  Property cash-out, per unmortgaged deed: (3× / 5× / 10× / 15× its price, by how many
+  unmortgaged deeds you own: 1 / 2 / 3 / 4) + the stories' cost. Trophy cash-out per unhocked
+  trophy by count: 1 = $5,000, 2 = $7,500 each, 3 = $10,000, 4 = $12,500, 5 = $15,000, 6+ =
+  $20,000 each. Mortgaged deeds and hocked trophies count zero.
+- On your turn (`preRoll` or `turnEnd`), with net worth ≥ **$100,000** (`config.target`), you may
+  `declare`. The other players who still hold their pill and have something to lose are asked in
+  turn order from your left (pending `pill`): `swallow` or `pass`.
+- **Swallow:** the swallower's pill amount = cash + shares at board price + unmortgaged deeds at
+  list + unhocked trophies at $2,000. They go bankrupt (Bust badge) and their pill is used. The
+  declarer pays the same amount to the Bank, collected automatically: cash, then shares at board
+  price (highest-priced company first), then the trophies/deeds whose loss lowers net worth least
+  per dollar of list value. If even that is not enough, the declarer goes bankrupt too.
+- After each answer the declarer's net worth is re-checked: below the target, the declaration
+  fails and the turn continues where it was (or ends if the declarer went bankrupt); otherwise the
+  next player is asked. When nobody is left to ask, the declarer **wins**.
+- **Stalemate valve:** when `turnCount` reaches `config.maxTurns` (default 600) the game ends and
+  the player with the highest net worth wins (`endReason: "stalemate"`).
+
+### House rules (defaults for everything the published rules leave open)
+
+All in `src/constants.ts` (`HOUSE_RULES` and the marked constants) so they can be reviewed and
+changed in one place:
+
+1. First player: random from the seed (instead of "who carries the most real cash").
+2. 2-4 players; seats get home bases Duchess, Bud, Vinnie, Thaddeus in that order.
+3. Bank money is unlimited; shares are integers capped at 1,450 per company.
+4. The two unseen deed tables (Penthouse Plaza, Blueprint Bros.) are linear interpolations by
+   price through the two known tables, rounded to $10; mortgage = half the price.
+5. Trophies 7 and 8 are worth $20,000 each (the six-trophy value).
+6. Tallest-building exemption needs a unique owner of the tallest building (ties: nobody exempt).
+7. Mortgaged deeds and hocked trophies count zero in net worth, tax, pill amounts and the
+   cash-out deed count; the lease multiplier counts all deeds owned.
+8. Unbought deeds/trophies always go to auction; minimum raise $50; the trophy auctioned is the
+   first unsold one.
+9. Declining a Board Meeting draws a Hustle card (like declining a company space).
+10. Open Market buys from the Bank only.
+11. Showdown and High Roller stakes are money only, capped by the challenger's cash; High Roller
+    invitations are accept/decline only.
+12. On bankruptcy no creditor is paid (everything goes to the Bank).
+13. Bitter Pill: the declarer's payment is collected automatically (see above); players with a
+    pill amount of 0 are not asked; pills are answered one at a time in seat order.
+14. Doubles: unlimited re-rolls. Stalemate valve at 600 turns.
+15. Keepers (Corporate Raider, Loophole) are public. Only those two are keepers.
+16. The 8 undocumented Hustle cards: Rock, Paper, Shares; Surprise Dividend ($1,000); Valet
+    Trouble ($500 fine); Rumour Mill (Up 5); Cold Feet (Down 5); Perfect Timing (sell one holding
+    at its highest price); Office Pool and Viral Video (two more $1,000 windfalls).
+17. Payday Came Early pays $1,000 without moving; Hand on the Lever moves the needle 20; Double or
+    Nothing is optional; Jetpack Rental resolves the destination space.
+18. Switcheroo swaps only the drawer with the player on their left.
+19. Gala of Generosity: hocked trophies are given first, then the most recently bought;
+    mortgaged deeds first, then the cheapest.
+20. Bad Haircut picks the holding with the highest value at the current board price.
+21. Physical dares are replaced by the real-time mini-games above; the dropped crude dare became
+    Mismatched Socks (skip a turn or pay $750).
+22. Free-form trades and side deals between players are not modelled (open item).
+
+## Engine API (`packages/some-up-ship-engine/src/index.ts`)
+
+```ts
+export * from "./types"; export * from "./protocol"; export * from "./constants";
+export const GAME_META;                                              // id, name, tagline, min/maxPlayers, credit
+export const SPACES, HOMES, HOME_ORDER, COMPANIES, COMPANY_IDS, DEEDS, DEED_IDS, TROPHIES, TROPHY_IDS, HUSTLE_CARDS, CARDS;
+export function createGame(config: GameConfig): ApplyResult;           // { numPlayers 2..4, seed, target?, maxTurns? }
+export function applyAction(state: GameState, seat: number, action: Action): ApplyResult; // throws RuleError; seat HOST (-1) for dareResult
+export function isLegal(state: GameState, seat: number, action: Action): boolean;
+export function legalActions(stateOrView, seat: number): Action[];    // representative sizes for amounts; [] for dares
+export function toAct(state: GameState): number | null;                // seat on the clock, HOST during a dare, null when over
+export function viewFor(state: GameState, seat: number | null): PlayerView; // all public except deck order and RNG
+export function netWorth(table, seat): number; // + stockValue, taxDue, pillAmount, leaseDue, tallestOwner, liquidationValue, ...
+export function priceAt(company, needle): number; lowestPrice; highestPrice; moveNeedle; stripRow; shareCards;
+export class RuleError extends Error { code: string }
+export function chooseBotAction(view: PlayerView, level: "easy" | "normal" | "hard", rng?: () => number): Action;
+export function botDelayMs(lastEvents, prevActorWasBot, rng?): number;
+export function mulberry32(seed: number): () => number;
+// mini-games
+export const MINIGAMES: Record<DareKind, MiniGame>; DARE_NAMES; TICK_MS;
+export function startSession(dare): DareSession; sessionInput(sess, seat, raw): boolean; sessionStep(sess): void;
+export function sessionBots(sess, bots: { seat, level }[], rng): void; sessionView(sess, seat | null): unknown;
+export function sessionWinners(sess): number[]; simulateDare(dare, levels, seed?): number[]; dareTimeLimitMs(kind): number;
+export * as minigames from "./minigames";                             // per-game modules, constants and view types
+```
+
+The engine is **pure and immutable** (`applyAction` clones the input), deterministic given the
+seed (the RNG state lives in `GameState.rngState`), never uses `Math.random`. State flow: a single
+`pending` decision (who acts and what kind of decision), a debt queue, and a small continuation
+stack (`todo`: `endLanding`, `pillNext`). Bots see only a `PlayerView`. All bot levels are
+heuristics well under 1 ms per decision (no search), so every level may run on the Worker.
+
+`PlayerView.pending` tells the client which controls to show; `legalActions(view, seat)` lists the
+choices (amount pickers should allow any integer in range: `isLegal` on the server is the exact
+check). Events (`GameEvent`) explain each change for animation and the action log.
+
+## Mini-game protocol (summary; the authoritative comments are in `src/protocol.ts`)
+
+- Server -> all: `dareStart { dare, tickMs: 50, startsAt, deadline }` (`startsAt` = now +
+  `DARE_LEAD_MS` 2.5 s; `deadline` = startsAt + dare.timeLimitMs).
+- Participant -> server: `dareInput { dareId, input }`; validated with `parseInput`; ignored from
+  non-participants, for an old `dareId`, or beyond `DARE_MAX_INPUTS_PER_TICK` (4) per player per
+  tick. Applied at the current tick.
+- Server: advance one `step` per 50 ms of wall time since `startsAt` (catch up lazily on each input
+  and on a ~100 ms timer while the dare runs), inject bot inputs (`sessionBots`) for bot seats and
+  for away/disconnected humans (normal level).
+- Server -> each recipient: `dareTick { dareId, tick, view }` every `DARE_BROADCAST_TICKS` (2)
+  ticks with `sessionView(session, seat)`; spectators get `view(state, null)`.
+- End: when `state.over`, or at `deadline` (use `sessionWinners`, which applies the timeout
+  fallback), send `dareEnd { dareId, winners, reason }`, then apply
+  `{ type: "dareResult", winners }` as HOST and broadcast `state`.
+- If every participant is a bot, skip the real-time session: `simulateDare(dare, levels)` and apply
+  the result after a short pause (about 2 s, so humans see the dare happen).
+- Solo mode: the browser does the same with a local 50 ms timer.
+- Client input mapping: arm wrestle sends the absolute pointer movement along the arm since the
+  last send (about every 50 ms); thumb war sends the thumb's target x (0..1) and taps; knuckles
+  taps; staring contest sends `hold` on pointerdown/keydown, `release` on up, `moved` on
+  pointermove beyond a few pixels, wheel, key presses or blur; bluff poker/alphabet/rps are
+  buttons; push-up taps; anthem sends the lean from pointer/tilt (-1..1) when it changes.
+
+---
+
+## Phase 2: Worker (apps/worker)
+
+- Package `@bgo/worker`, Cloudflare Worker named **`boardgamesonline`** (`name = "boardgamesonline"`
+  in `apps/worker/wrangler.toml`), free plan with SQLite-backed Durable Objects.
+- Durable Objects for Some Up Ship: **`SusRoom`** (one per room code, `idFromName(code)`) and
+  **`SusLobby`** (single instance, `idFromName("lobby")`), bindings `SUS_ROOM` / `SUS_LOBBY`,
+  migration tag `v1` (`new_sqlite_classes`). Code in `apps/worker/src/some-up-ship/`.
+- Routes (CORS from the `ALLOWED_ORIGINS` env var, passed at deploy time, not in wrangler.toml):
+  `POST /api/some-up-ship/quickplay`, `GET /api/some-up-ship/lobby`, `POST /api/some-up-ship/rooms`,
+  `GET /api/some-up-ship/rooms/:code`, `GET /api/some-up-ship/rooms/:code/ws`, and
+  `GET /api/stats` -> `{ games: { "some-up-ship": { playersOnline, joinable } } }` (omit a game if its
+  lobby call fails). Bodies are listed in `src/protocol.ts`.
+- `SusRoom` follows the sister project's room: WebSocket Hibernation API, seats, spectators, host,
+  drop-in on bot seats, AFK/disconnect takeover with reclaim, private-room "continue without
+  them", per-seat bot levels (public rooms: random hidden levels), chat, rematch, version check on
+  `action`, persisted state and one alarm multiplexing all timers (treat timers within
+  `ALARM_SLACK_MS` as due, never re-create a pending timer on every commit). Rooms with no humans
+  for 10 minutes delete their storage. Quick play / "joinable" only count rooms with a connected
+  human.
+- Bots: all three levels run server-side (`chooseBotAction` is cheap); pacing with `botDelayMs`.
+  The AFK fallback for a human on the clock plays `chooseBotAction(view, "normal")`.
+- Parse every action strictly before `applyAction` (known `type`, integer amounts, known ids); the
+  engine re-validates. Reject `dareResult` from clients.
+- Dares: as in "Mini-game protocol". While a dare is live the room keeps a 100 ms timer (the DO
+  stays awake; a dare lasts at most about 3.5 minutes) and persists the session (state + input
+  count) every second so an eviction can resume or, failing that, apply `sessionWinners` (timeout
+  fallback). Simulation steps cost microseconds, well inside the CPU budget.
+- `apps/worker/scripts/smoke-some-up-ship.mjs` (env `BASE`): create a room, fill with bots,
+  connect, play a few actions, check `/api/stats`.
+- Deploy: `npx wrangler deploy --var "ALLOWED_ORIGINS:<pages origin>"` from `apps/worker`, with the
+  Cloudflare token and account id in the gitignored root `.env`.
+
+## Phase 3: Web (apps/web)
+
+- Package `@bgo/web`, Vite + Preact. `VITE_SERVER_URL` (worker base URL, default
+  `http://localhost:8787`) and `VITE_BASE` (default `/`; Pages uses `/boardgamesonline/`).
+- Hub at `#/`, registry entry for Some Up Ship (`statsKey: "some-up-ship"`, players from
+  `GAME_META`, `Thumb` = a small original SVG of the board ring and needle).
+- Screens: Home (name, Quick play, Create private room, Join by code, Solo vs bots with player
+  count and per-bot levels, How to play), Room lobby, Game table, Game over. Footer shows
+  `GAME_META.credit`.
+- Table: the square ring board (original art; companies in their colours), pawns with the home
+  base colours, the market strip with the needle, players' panels (cash, holdings, deeds with
+  stories, trophies, keepers, Bust badge, pill used), the Jar, the deck, a decision panel driven by
+  `view.pending`, and an action log built from events. Animate dice, pawn paths (`move.path`),
+  needle moves, money flows, card reveals, auctions and dares.
+- Dare overlay per kind (arm wrestle arm, thumbs, fists, eyes, serial-number bids, word chain,
+  hands, push-up meter, balance bar), driven by `dareTick` views, sending `dareInput`. Spectators
+  and non-participants watch.
+- Solo mode runs engine + bots + mini-game sessions in the browser.
+- Deployment: `.github/workflows/pages.yml` on push to `main`: `npm ci`, `npm test`, build
+  `apps/web` with `VITE_BASE=/boardgamesonline/` and
+  `VITE_SERVER_URL: ${{ secrets.BGO_SERVER_URL }}` (a repository **secret** named `BGO_SERVER_URL`;
+  never a repo variable, never hardcoded), deploy to Pages.
+- Deploy the worker before pushing client changes that depend on new server behaviour.
+
+## Bot level, AFK and away handling
+
+As in the sister project: levels easy / normal / hard; private rooms have a visible room-wide
+default level and per-seat levels set by the host; public rooms give every bot a random hidden
+level. AFK timeout 90 s for the human on the clock (only when at least two humans are present);
+public rooms hand an AFK or disconnected seat to a bot, private rooms flag it `absent` and let
+others "continue without them"; a replaced player may `reclaim`. During a dare, an away or
+disconnected participant is played by a normal bot.
+
+## Open items
+
+- Free-form trades, side deals and selling trophies/deeds between players are not modelled.
+- Counter-offers on High Roller bets, and non-money stakes in Showdown, are not modelled.
+- Balance of the mini-game bots against humans is untuned (constants at the top of each file).
+- Network latency for knuckles (reaction game) needs testing; the wind-up length is in `KNUCKLES`.

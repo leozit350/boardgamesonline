@@ -1,0 +1,12 @@
+export * from "./types";
+export * from "./registry";
+export { armWrestle, ARM, type ArmState, type ArmInput } from "./armWrestle";
+export { thumbWar, THUMB, type ThumbState, type ThumbInput } from "./thumbWar";
+export { knuckles, KNUCKLES, type KnucklesState, type KnucklesView, type KnucklesInput, type KnuckleOutcome } from "./knuckles";
+export { staringContest, STARE, DISTRACTION_KINDS, type StareState, type StareInput } from "./staringContest";
+export { bluffPoker, BLUFF, DIGIT_RANK, bidBeats, type BluffState, type BluffView, type BluffInput, type Bid } from "./bluffPoker";
+export { alphabetChain, CHAIN, type ChainState, type ChainView, type ChainInput } from "./alphabetChain";
+export { rps, RPS, HANDS, type Hand, type RpsState, type RpsView, type RpsInput } from "./rps";
+export { pushUp, PUSHUP, type PushUpState, type PushUpInput } from "./pushUp";
+export { oneFootAnthem, ANTHEM, type AnthemState, type AnthemInput } from "./oneFootAnthem";
+export { CHAIN_WORDS, LETTERS } from "./words";

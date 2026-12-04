@@ -1,0 +1,19 @@
+{
+  "name": "board-games-online",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test -w @bgo/some-up-ship-engine",
+    "typecheck": "tsc -p packages/some-up-ship-engine",
+    "dev": "npm run dev:worker & npm run dev:web",
+    "dev:web": "npm run dev -w @bgo/web",
+    "dev:worker": "npm run dev -w @bgo/worker"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
