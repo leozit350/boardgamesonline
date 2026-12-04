@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@bgo/art-engine": "*",
     "@bgo/some-up-ship-engine": "*",
     "preact": "^11.2.0"
   },

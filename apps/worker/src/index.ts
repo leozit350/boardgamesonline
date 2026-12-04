@@ -6,12 +6,14 @@
 //
 // Some Up Ship (packages/some-up-ship-engine/src/protocol.ts), DOs SusRoom (one per code) / SusLobby (singleton):
 //   GET  /                                    health text
-//   GET  /api/stats                           -> { games: { "some-up-ship": { playersOnline, joinable } } }
+//   GET  /api/stats                           -> { games: { "some-up-ship": {...}, "art": { playersOnline, joinable } } }
 //   POST /api/some-up-ship/quickplay          body { playerId?, fresh?, numPlayers? } -> { code }
 //   GET  /api/some-up-ship/lobby              -> { joinable, playersOnline }
 //   POST /api/some-up-ship/rooms              body { playerId?, isPublic, numPlayers, botLevel? } -> { code }
 //   GET  /api/some-up-ship/rooms/:code        -> RoomInfo (404 if missing)
 //   GET  /api/some-up-ship/rooms/:code/ws     WebSocket upgrade, handled by SusRoom
+// Art (packages/art-engine/src/protocol.ts), DOs ArtRoom (one per code) / ArtLobby (singleton): the same
+// routes under /api/art/... (numPlayers 3..6), and "art" in /api/stats.
 // `playerId` (the client's random id) lets the server reserve a seat for 30 s before the socket opens.
 // CORS origins come from env ALLOWED_ORIGINS (comma separated, "*" allowed).
 
@@ -19,9 +21,13 @@ import type { Env } from "./env";
 import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
 import { QUICKPLAY_PLAYERS } from "./some-up-ship/lobby";
 import { isBotLevel, isPlayerCount } from "./some-up-ship/room";
+import { QUICKPLAY_PLAYERS as ART_QUICKPLAY_PLAYERS } from "./art/lobby";
+import { isBotLevel as isArtBotLevel, isPlayerCount as isArtPlayerCount } from "./art/room";
 
 export { SusRoom } from "./some-up-ship/room";
 export { SusLobby } from "./some-up-ship/lobby";
+export { ArtRoom } from "./art/room";
+export { ArtLobby } from "./art/lobby";
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const allow = originAllowed(env, req.headers.get("Origin"));
@@ -51,6 +57,60 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
 }
 
 const SUS = "/api/some-up-ship";
+const ART = "/api/art";
+
+/** Art routes (same shape as Some Up Ship's); null when the path is not one of them. */
+async function artRoutes(req: Request, env: Env, path: string, cors: Record<string, string>): Promise<Response | null> {
+  if (path === `${ART}/quickplay` && req.method === "POST") {
+    const body = await readBody(req);
+    if (body.playerId !== undefined && !validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+    let n = ART_QUICKPLAY_PLAYERS;
+    if (body.numPlayers !== undefined) {
+      if (!isArtPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+      n = body.numPlayers;
+    }
+    const lobby = env.ART_LOBBY.get(env.ART_LOBBY.idFromName("lobby"));
+    const code = await lobby.quickplay((body.playerId as string | undefined) ?? null, body.fresh === true, n);
+    return json({ code }, 200, cors);
+  }
+
+  if (path === `${ART}/lobby` && req.method === "GET") {
+    return json(await env.ART_LOBBY.get(env.ART_LOBBY.idFromName("lobby")).stats(), 200, cors);
+  }
+
+  if (path === `${ART}/rooms` && req.method === "POST") {
+    const body = await readBody(req);
+    if (body.playerId !== undefined && !validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+    const n = body.numPlayers === undefined ? ART_QUICKPLAY_PLAYERS : body.numPlayers;
+    if (!isArtPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+    if (body.botLevel !== undefined && !isArtBotLevel(body.botLevel)) return json({ error: "bad_bot_level" }, 400, cors);
+    const playerId = (body.playerId as string | undefined) ?? null;
+    for (let i = 0; i < 8; i++) {
+      const code = generateCode();
+      const room = env.ART_ROOM.get(env.ART_ROOM.idFromName(code));
+      const ok = await room.init({ code, isPublic: body.isPublic === true, numPlayers: n, hostId: playerId, reservePlayerId: playerId, startNow: false, botLevel: body.botLevel as never });
+      if (ok) return json({ code }, 200, cors);
+    }
+    return json({ error: "no_code" }, 503, cors);
+  }
+
+  const rm = path.match(/^\/api\/art\/rooms\/([^/]+)(\/ws)?$/);
+  if (rm && req.method === "GET") {
+    const code = decodeURIComponent(rm[1]).toUpperCase();
+    if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+    const stub = env.ART_ROOM.get(env.ART_ROOM.idFromName(code));
+    if (rm[2]) {
+      if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+      const origin = req.headers.get("Origin");
+      if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+      return stub.fetch(req);
+    }
+    const info = await stub.info();
+    if (!info) return json({ error: "not_found" }, 404, cors);
+    return json(info, 200, cors);
+  }
+  return null;
+}
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -68,6 +128,11 @@ export default {
           games["some-up-ship"] = await env.SUS_LOBBY.get(env.SUS_LOBBY.idFromName("lobby")).stats();
         } catch (e) {
           console.error("some-up-ship stats failed", e);
+        }
+        try {
+          games["art"] = await env.ART_LOBBY.get(env.ART_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("art stats failed", e);
         }
         return json({ games }, 200, cors);
       }
@@ -119,6 +184,11 @@ export default {
         const info = await stub.info();
         if (!info) return json({ error: "not_found" }, 404, cors);
         return json(info, 200, cors);
+      }
+
+      if (path.startsWith(ART + "/")) {
+        const r = await artRoutes(req, env, path, cors);
+        if (r) return r;
       }
 
       return json({ error: "not_found" }, 404, cors);

@@ -22,12 +22,27 @@ back down.
 
 Unofficial fan re-implementation of the rules of Oneupmanship: Mine's Bigger (2013). All names, text and art are original; not affiliated with the original publisher.
 
+### Art
+
+An auction game for 3 to 6 players. Roll around a 30-space gallery track, buy paintings from the
+bank, inherit them, sell them, and bid against the clock in live auctions. Every painting carries a
+secret value card, and you only know the values of the paintings you own (or owned): two of them are
+forgeries worth nothing. When the bank runs out of paintings, cash plus the true value of each
+collection decides the winner. Online rooms with drop-in bots, quick play, private rooms, and solo
+games against bots in the browser.
+
+Rules inspired by Masterpiece (Parker Brothers, 1970). Unofficial; not affiliated with the original
+publisher. The 24 paintings are public-domain works from the Art Institute of Chicago and Cleveland
+Museum of Art open-access collections (CC0); the in-game "How to play" page credits each one with a
+link to the museum. The board, text and every other graphic are original.
+
 ## Repository layout
 
 ```
-packages/some-up-ship-engine   rules, bots, mini-games and protocol types (pure TypeScript)
-apps/worker                    Cloudflare Worker + Durable Objects (planned)
-apps/web                       Vite + Preact hub and game clients (planned)
+packages/some-up-ship-engine   Some Up Ship: rules, bots, mini-games and protocol types (pure TypeScript)
+packages/art-engine            Art: rules, bots and protocol types (pure TypeScript)
+apps/worker                    Cloudflare Worker + Durable Objects (one room and one lobby class per game)
+apps/web                       Vite + Preact hub and game clients
 docs/DESIGN.md                 architecture, rules spec, house rules, protocol
 ```
 
@@ -37,6 +52,8 @@ docs/DESIGN.md                 architecture, rules spec, house rules, protocol
 npm install
 npm test           # engine tests
 npm run typecheck  # tsc for every package
+npm run smoke      # Some Up Ship worker smoke test (needs a running worker)
+npm run smoke:art  # Art worker smoke test (BASE=<url> to target another server)
 ```
 
 See `docs/DESIGN.md` for the full design.

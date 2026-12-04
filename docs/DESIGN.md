@@ -12,6 +12,10 @@ unofficial re-implementation of the rules of a 2013 satirical board game. Its or
 appears only in the credit line (README game section and `GAME_META.credit`, shown in the game's
 footer). Everywhere else (UI, code, comments, commits) it is "Some Up Ship".
 
+The second game is **Art** (id `art`, package `@bgo/art-engine`), an auction game whose rules are
+inspired by a 1970 board game; its original title appears only in `GAME_META.credit` (game footer)
+and the README credit. See the "Art" section at the end of this document.
+
 Status: **phase 1** (this document, root scaffolding, the engine with tests) and **phase 2** (the
 worker) are done. **Phase 3** (web) is specified in the last sections and is built from
 this document.
@@ -38,8 +42,9 @@ packages/some-up-ship-engine   @bgo/some-up-ship-engine: pure TypeScript rules, 
   src/botDelay.ts                bot pacing shared by worker and solo
   src/minigames/                 one file per dare kind + registry.ts (sessions, simulateDare)
   test/                          vitest (120 s timeout; vitest.config.mjs)
-apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/..., /api/stats
-apps/web                       (phase 3) Vite + Preact: hub, games/registry.ts, games/some-up-ship/
+packages/art-engine            @bgo/art-engine: Art rules, bots, protocol types (see "Art" below)
+apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...; /api/stats
+apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/
 docs/DESIGN.md                 this file
 ```
 
@@ -498,7 +503,7 @@ check). Events (`GameEvent`) explain each change for animation and the action lo
   (`SusLobby`), `src/some-up-ship/parse.ts` (strict action parser).
 - Durable Objects: **`SusRoom`** (one per room code, `idFromName(code)`) and **`SusLobby`** (single
   instance, `idFromName("lobby")`), bindings `SUS_ROOM` / `SUS_LOBBY`, migration tag `v1`
-  (`new_sqlite_classes`). The next game takes `v2`.
+  (`new_sqlite_classes`). Art's `ArtRoom` / `ArtLobby` use migration `v2`; the next game takes `v3`.
 - Routes (CORS from `ALLOWED_ORIGINS`, comma-separated, `*` allowed; WebSocket upgrades from other
   origins get 403):
   - `GET /` health text.
@@ -625,3 +630,99 @@ disconnected participant is played by a normal bot.
 - Counter-offers on High Roller bets, and non-money stakes in Showdown, are not modelled.
 - Balance of the mini-game bots against humans is untuned (constants at the top of each file).
 - Network latency for knuckles (reaction game) needs testing; the wind-up length is in `KNUCKLES`.
+
+---
+
+## Art
+
+Auction game for 3 to 6 players (id `art`, engine `packages/art-engine`, worker
+`apps/worker/src/art/`, web `apps/web/src/games/art/`). Rules inspired by a 1970 board game; the
+original title appears only in `GAME_META.credit` and the README credit.
+
+### Rules (authoritative: `packages/art-engine/src/game.ts`, numbers in `constants.ts`)
+
+- Each player starts with $1,500,000 and one painting from the shuffled bank pile of 24, with a
+  secret value card (24 cards, `VALUE_CHART`: two forgeries at $0, then $100k to $1M, total
+  $10.1M). A painting keeps its card until it is sold to the bank; then both leave the game and the
+  value is public. A player knows the value of every painting they own or have owned.
+- Turn: roll two dice, move clockwise on the 30-space track (`board.ts`), resolve the space:
+  private auction (one of the roller's paintings, picked by the left neighbour when there are
+  several, auctioned to the others; money to the owner), buy from the bank at a printed price
+  (decline = bank auction without the roller), collect, bank auction (everyone bids), may sell one
+  painting to the bank for its value, buy any opponent's painting for $400k, must sell one painting
+  for a fixed $350k (value revealed), inherit the top bank painting.
+- Auctions are real time: open bid at least $100k, raises at least $50k, the clock opens at 12 s
+  and every bid sets it to at least 6 s left; it closes when the clock runs out or nobody else may
+  bid (everyone passed or cannot afford the next bid). Passing is final. No bids: the painting
+  stays where it was.
+- The game ends when the bank pile is empty at the end of a turn (or after `MAX_TURNS` = 400).
+  Score = cash + values held; ties share the win.
+- House rules (`HOUSE_RULES`): random start spaces and first player; bids above cash are refused and
+  bids apply in arrival order; forced-sale values are revealed; the revealed cards are reshuffled if
+  the value deck runs out; an unaffordable buy offer goes straight to auction; a forced sale with
+  one painting is automatic; doubles give no extra turn.
+
+### Engine API (`packages/art-engine/src/index.ts`)
+
+`createGame({ numPlayers, seed })`, `applyAction(state, seat, action, now)` (pure; throws
+`RuleError { code }`; every action takes the caller's clock `now`), `isLegal`, `toAct` (seats that
+may act; for an auction the bidders), `auctionActors`, `minBid`, `defaultAction(state, seat)`
+(`HOST` = -1 gets `closeAuction`), `legalActions`, `viewFor(state, seat | null)` (hides the deck,
+the RNG and every value the viewer has not seen; `unseenValues` for the value chart),
+`chooseBotAction(view, level, rng)` (easy / normal / hard, microseconds), `botDelayMs`,
+`auctionBotDelayMs`, `animationMs`, `SPACES`, `spaceLabel`, `VALUE_CHART`, `TIMEOUTS`, `GAME_META`.
+Actions: `roll`, `buy`, `decline`, `sell { painting }`, `buyFrom { painting }`, `pick { painting }`,
+`bid { amount }`, `pass`, `closeAuction` (HOST only, when `now >= auction.endsAt`).
+
+### Protocol (`packages/art-engine/src/protocol.ts`)
+
+Same messages and HTTP routes as Some Up Ship (`/api/art/quickplay`, `/lobby`, `/rooms`,
+`/rooms/:code`, `/rooms/:code/ws`; `numPlayers` 3..6; `"art"` in `/api/stats`). Differences:
+`state { view, events, now }` carries the server clock so clients can correct the auction countdown
+for clock skew (the client keeps the largest of the last 8 `now - receivedAt` samples, also from
+`pong { now }`); there are no dare messages.
+
+### Worker room (`ArtRoom`) and timers
+
+Seats, hosts, quick play, private rooms, drop-in/drop-out, reclaim, rematch, chat, idle cleanup and
+lobby reporting are the same as `SusRoom`. One alarm multiplexes all persisted timers (timers within
+`ALARM_SLACK_MS` = 50 ms are due):
+
+- `auction` at `auction.endsAt`: `applyAction(state, HOST, closeAuction, max(now, endsAt))`. It is
+  re-derived from the absolute `endsAt` on each commit. A human action that arrives after `endsAt`
+  but before the alarm first closes the auction (the late bid then fails with `auction_over`).
+- `abot` (one per bot seat in `auctionActors`), keyed by the state version: after every state change
+  each bidder gets a fresh `now + auctionBotDelayMs(view, now, rng)`; while the version is unchanged
+  the pending timer is kept (never re-created per commit). On fire: `chooseBotAction` (null = nothing;
+  a rejected bid falls back to `pass`).
+- `bot` for the bot seat on a single-seat decision, paced by `botDelayMs(lastEvents, lastActorWasBot)`.
+- `turn`: decision timeout of the human on the clock (`TIMEOUTS`: roll 30 s, decisions 45 s, pick
+  30 s; env `AFK_MS` overrides all), keyed by the state version, applies `defaultAction`. Not used
+  for a lone connected human among bots; used for an away/disconnected human. Two timeouts in a row
+  mark the player away: public rooms hand the seat to a bot (reclaimable), private rooms flag it
+  `absent` for "continue without them". `afkInMs` in `SeatInfo` is this timer.
+- `takeover`, `autostart`, `resv`, `idle` as in `SusRoom`.
+
+Bids and passes race: they apply in arrival order, and a bid/pass whose `version` is stale is
+accepted as long as it was sent during the same auction (`version >= auctionSince`, the version at
+which the auction opened); the engine still rejects a bid that no longer beats the high bid
+(`bid_too_low`). Other stale actions get `error stale` plus a fresh state.
+
+Smoke test: `apps/worker/scripts/smoke-art.mjs` (`npm run smoke:art`, `BASE=<url>`): private room
+with two humans and a bot playing turns and live auctions in which both humans bid (racing bids),
+secrets audit of every human and spectator view, all-bot quick-play game, quick play joining a
+human, stats and validation. Prints `SMOKE OK`.
+
+### Web (`apps/web/src/games/art/`)
+
+Routes `#/art`, `#/art/room/CODE`, `#/art/solo?n=3..6&levels=easy,normal,...`. White-cube gallery
+look scoped under `.art`. The table: the 30-space ring (9 x 8 grid) with pawns and dice, the centre
+"stage" with the current lot in large (wall-label caption, high bid and countdown), the auction
+panel (quick bids, custom amount, pass, bidder statuses, bid feed, optimistic highlight of your own
+bid), decision panels for every pending kind, player collections (own values, "?" otherwise), a
+lightbox with the full image and museum link, the value chart, the sale record and toasts. Solo
+mode runs the engine and bots in the browser with the same timers (turn decisions in a Web Worker,
+auction moves chosen at fire time). Debug hook `window.__art` (`state`, `view`, `act`, `load`,
+`ctrl`, `autopilot(on)`, `debug { delayScale, autopilot }`, `animScale`). Paintings: `paintings.ts`
+(24 public-domain works, CC0 images from the Art Institute of Chicago and the Cleveland Museum of
+Art) and `public/art/pNN.jpg` / `pNN-t.jpg`.

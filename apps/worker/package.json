@@ -10,6 +10,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
+    "@bgo/art-engine": "*",
     "@bgo/some-up-ship-engine": "*"
   },
   "devDependencies": {
