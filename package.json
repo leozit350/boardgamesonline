@@ -8,10 +8,11 @@
   ],
   "scripts": {
     "test": "npm run test -w @bgo/some-up-ship-engine",
-    "typecheck": "tsc -p packages/some-up-ship-engine",
+    "typecheck": "tsc -p packages/some-up-ship-engine && tsc -p apps/worker && tsc -p apps/web",
     "dev": "npm run dev:worker & npm run dev:web",
     "dev:web": "npm run dev -w @bgo/web",
-    "dev:worker": "npm run dev -w @bgo/worker"
+    "dev:worker": "npm run dev -w @bgo/worker",
+    "smoke": "node apps/worker/scripts/smoke.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

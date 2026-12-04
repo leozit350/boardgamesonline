@@ -1,0 +1,19 @@
+name = "boardgamesonline"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+# Production origins are passed at deploy time: --var "ALLOWED_ORIGINS:<origins>".
+[vars]
+ALLOWED_ORIGINS = "http://localhost:5173"
+
+[[durable_objects.bindings]]
+name = "SUS_ROOM"
+class_name = "SusRoom"
+
+[[durable_objects.bindings]]
+name = "SUS_LOBBY"
+class_name = "SusLobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SusRoom", "SusLobby"]

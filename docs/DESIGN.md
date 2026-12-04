@@ -12,8 +12,8 @@ unofficial re-implementation of the rules of a 2013 satirical board game. Its or
 appears only in the credit line (README game section and `GAME_META.credit`, shown in the game's
 footer). Everywhere else (UI, code, comments, commits) it is "Some Up Ship".
 
-Status: **phase 1** (this document, root scaffolding, the engine with tests) is done.
-**Phase 2** (worker) and **phase 3** (web) are specified in the last sections and are built from
+Status: **phase 1** (this document, root scaffolding, the engine with tests) and **phase 2** (the
+worker) are done. **Phase 3** (web) is specified in the last sections and is built from
 this document.
 
 ## Repository layout
@@ -38,7 +38,7 @@ packages/some-up-ship-engine   @bgo/some-up-ship-engine: pure TypeScript rules, 
   src/botDelay.ts                bot pacing shared by worker and solo
   src/minigames/                 one file per dare kind + registry.ts (sessions, simulateDare)
   test/                          vitest (120 s timeout; vitest.config.mjs)
-apps/worker                    (phase 2) Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/..., /api/stats
+apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/..., /api/stats
 apps/web                       (phase 3) Vite + Preact: hub, games/registry.ts, games/some-up-ship/
 docs/DESIGN.md                 this file
 ```
@@ -54,7 +54,8 @@ Commands:
 ```sh
 npm install
 npm test                                     # engine tests
-npm run typecheck                            # tsc -p each package (add apps when they exist)
+npm run typecheck                            # tsc -p each package and app
+npm run smoke                                # worker smoke test (needs a running worker, see Phase 2)
 ```
 
 When adding a package, add it to the root `test` and `typecheck` scripts.
@@ -83,7 +84,7 @@ visible; hidden if the request fails). Footer: AI disclosure and GitHub link.
 4. **Worker:** own Durable Object classes (declared in `wrangler.toml` with their own migration
    tag, exported from `src/index.ts`, added to `Env`), routes under `/api/<id>/...`, and an entry in
    `GET /api/stats` as `games["<id>"] = { playersOnline, joinable }` from a cheap lobby DO call.
-5. **Tests and docs:** engine tests, a smoke script `apps/worker/scripts/smoke-<id>.mjs`, a README
+5. **Tests and docs:** engine tests, a smoke script `apps/worker/scripts/smoke-<id>.mjs` (Some Up Ship's is `smoke.mjs`), a README
    section with any credits, and the AI disclosure kept in the README.
 
 Parallel agents conflict only in shared registration files (`index.ts`, `env.ts`,
@@ -487,36 +488,102 @@ check). Events (`GameEvent`) explain each change for animation and the action lo
 
 ---
 
-## Phase 2: Worker (apps/worker)
+## Phase 2: Worker (apps/worker) — built
 
-- Package `@bgo/worker`, Cloudflare Worker named **`boardgamesonline`** (`name = "boardgamesonline"`
-  in `apps/worker/wrangler.toml`), free plan with SQLite-backed Durable Objects.
-- Durable Objects for Some Up Ship: **`SusRoom`** (one per room code, `idFromName(code)`) and
-  **`SusLobby`** (single instance, `idFromName("lobby")`), bindings `SUS_ROOM` / `SUS_LOBBY`,
-  migration tag `v1` (`new_sqlite_classes`). Code in `apps/worker/src/some-up-ship/`.
-- Routes (CORS from the `ALLOWED_ORIGINS` env var, passed at deploy time, not in wrangler.toml):
-  `POST /api/some-up-ship/quickplay`, `GET /api/some-up-ship/lobby`, `POST /api/some-up-ship/rooms`,
-  `GET /api/some-up-ship/rooms/:code`, `GET /api/some-up-ship/rooms/:code/ws`, and
-  `GET /api/stats` -> `{ games: { "some-up-ship": { playersOnline, joinable } } }` (omit a game if its
-  lobby call fails). Bodies are listed in `src/protocol.ts`.
-- `SusRoom` follows the sister project's room: WebSocket Hibernation API, seats, spectators, host,
-  drop-in on bot seats, AFK/disconnect takeover with reclaim, private-room "continue without
-  them", per-seat bot levels (public rooms: random hidden levels), chat, rematch, version check on
-  `action`, persisted state and one alarm multiplexing all timers (treat timers within
-  `ALARM_SLACK_MS` as due, never re-create a pending timer on every commit). Rooms with no humans
-  for 10 minutes delete their storage. Quick play / "joinable" only count rooms with a connected
-  human.
-- Bots: all three levels run server-side (`chooseBotAction` is cheap); pacing with `botDelayMs`.
-  The AFK fallback for a human on the clock plays `chooseBotAction(view, "normal")`.
-- Parse every action strictly before `applyAction` (known `type`, integer amounts, known ids); the
-  engine re-validates. Reject `dareResult` from clients.
-- Dares: as in "Mini-game protocol". While a dare is live the room keeps a 100 ms timer (the DO
-  stays awake; a dare lasts at most about 3.5 minutes) and persists the session (state + input
-  count) every second so an eviction can resume or, failing that, apply `sessionWinners` (timeout
-  fallback). Simulation steps cost microseconds, well inside the CPU budget.
-- `apps/worker/scripts/smoke-some-up-ship.mjs` (env `BASE`): create a room, fill with bots,
-  connect, play a few actions, check `/api/stats`.
-- Deploy: `npx wrangler deploy --var "ALLOWED_ORIGINS:<pages origin>"` from `apps/worker`, with the
+- Package `@bgo/worker`, Cloudflare Worker named **`boardgamesonline`** (`apps/worker/wrangler.toml`,
+  `compatibility_date = "2025-09-01"`), free plan with SQLite-backed Durable Objects. `[vars]` has
+  only `ALLOWED_ORIGINS = "http://localhost:5173"`; production origins are passed at deploy time.
+- Files: `src/index.ts` (routing, CORS), `src/env.ts`, `src/util.ts` (room codes, `sanitizeText`,
+  `validPlayerId`, origins), `src/some-up-ship/room.ts` (`SusRoom`), `src/some-up-ship/lobby.ts`
+  (`SusLobby`), `src/some-up-ship/parse.ts` (strict action parser).
+- Durable Objects: **`SusRoom`** (one per room code, `idFromName(code)`) and **`SusLobby`** (single
+  instance, `idFromName("lobby")`), bindings `SUS_ROOM` / `SUS_LOBBY`, migration tag `v1`
+  (`new_sqlite_classes`). The next game takes `v2`.
+- Routes (CORS from `ALLOWED_ORIGINS`, comma-separated, `*` allowed; WebSocket upgrades from other
+  origins get 403):
+  - `GET /` health text.
+  - `GET /api/stats` -> `{ games: { "some-up-ship": { playersOnline, joinable } } }` (one
+    `SusLobby.stats()` call; a game is omitted if its call fails).
+  - `POST /api/some-up-ship/quickplay` body `{ playerId?, fresh?, numPlayers? }` -> `{ code }`.
+    Joins the public room with a free bot seat and the most connected humans (reserving the seat
+    for 30 s), else creates a fresh 4-seat public room full of bots and starts it at once.
+    `fresh: true` always creates one (with `numPlayers`, default 4).
+  - `GET /api/some-up-ship/lobby` -> `{ joinable, playersOnline }`.
+  - `POST /api/some-up-ship/rooms` body `{ playerId?, isPublic, numPlayers, botLevel? }` -> `{ code }`
+    (lobby status; the creator is host and has seat 0 reserved).
+  - `GET /api/some-up-ship/rooms/:code` -> `RoomInfo` (404 if missing or a malformed code).
+  - `GET /api/some-up-ship/rooms/:code/ws` -> WebSocket (Hibernation API), messages in `protocol.ts`.
+  - Bad `playerId` / `numPlayers` (not 2..4) / `botLevel` -> 400.
+- Quick play and `playersOnline` only count seated humans with an open socket (`isJoinable`: public,
+  lobby or playing, a free bot seat, at least one connected human). Summaries older than 15 min
+  are ignored.
+- `SusRoom` (same behaviour as the sister project's rooms):
+  - Seats 2-4 (`config { numPlayers }` in the lobby, host only), host = creator (reassigned when
+    they leave), per-seat bot levels easy/normal/hard (`seatLevel`, `config { botLevel }`; private
+    rooms only, also mid-game); public rooms give every bot a random hidden level (re-rolled per
+    new bot and on rematch).
+  - `hello { playerId, name }` (name sanitized: control/format chars removed, whitespace
+    collapsed, max 20 code points; default "Player"). Seating: own seat (also one a bot took over)
+    > reservation > any free bot seat (public rooms, or private rooms in the lobby) > spectator.
+    Older sockets of the same player are closed (4001).
+  - Drop in: `sit` on a bot seat (public rooms any time, private rooms in the lobby or as a
+    spectator mid-game); `stand` hands the seat to a bot for good.
+  - Drop out: a disconnected human's seat is held `TAKEOVER_MS` (45 s); then public rooms give it to
+    a bot (the player can `reclaim` or reconnect), private rooms flag it `absent` and the others
+    get `continueWithout { seat }`.
+  - AFK: 90 s (`AFK_MS`) for the connected human on the clock (`toAct`), only while at least two
+    humans are present; `afkInMs` in `SeatInfo`; `stillHere` or any action resets it; on expiry the
+    same public/private handling as a disconnect.
+  - Public rooms created with `POST /rooms` auto-start 20 s after a human sits (`AUTOSTART_MS`).
+    `rematch` (any seated player, after game over) starts a new game in the same room.
+  - `action { action, version }`: seated humans only; `version` must equal the state's version,
+    otherwise `error stale` plus a fresh `state`. Actions are parsed strictly (`parse.ts`: known
+    type, integers in range, known company/deed/trophy/card ids, distinct seats); `dareResult` from
+    a client is `error host_only`. The engine re-validates (`RuleError` code is returned).
+  - Every state change broadcasts `state { view: viewFor(state, seat), events }` per connection
+    (spectators `viewFor(null)`) and `room` info. Chat max 200 chars, 5 per 10 s.
+  - Bots: every level runs server-side (`chooseBotAction`, heuristics well under 1 ms), paced by
+    `botDelayMs(lastEvents, lastActorWasBot)`; if a bot action throws, the first legal action that
+    applies is played. Bots only move while at least one socket is open.
+  - Persistence: `meta`, `state` and `dare` keys in `ctx.storage`; one alarm multiplexes all timers
+    (`bot`, `takeover`, `afk`, `autostart`, `resv`, `idle`, `dare`). Timers within
+    `ALARM_SLACK_MS` (50 ms) count as due; the pending bot timer is kept as long as the state
+    version is unchanged (never re-created on each commit). With no sockets for 10 minutes the room
+    deletes its storage and unregisters from the lobby.
+- **Dares (server side):** when `state.pending.kind === "dare"`:
+  - If every participant seat is a bot: `simulateDare(dare, levels)` at once, then after 2 s
+    (`dare` timer) `dareEnd { reason: "simulated" }` and the HOST `dareResult`. No `dareStart` /
+    `dareTick` messages for these.
+  - Otherwise `startSession(dare)`, broadcast `dareStart { dare, tickMs: 50, startsAt: now + 2.5 s,
+    deadline: startsAt + dare.timeLimitMs }`, and run an in-memory loop every 100 ms that steps the
+    session to wall-clock time (one `sessionStep` per 50 ms since `startsAt`, `sessionBots` before
+    each step for bot seats at their level and for away/disconnected humans at normal), broadcasts
+    `dareTick` every 2 ticks (one `sessionView` per distinct seat/spectator, spectators get
+    `view(null)`), and saves the session to storage every second.
+  - `dareInput { dareId, input }`: only from the seated human of a participant seat for the current
+    dare; the session is first caught up to now, then `sessionInput` (the mini-game's `parseInput`
+    validates it); at most 4 inputs per player per tick. These messages are not persisted
+    individually (no storage write per input).
+  - End: when the session is over or the deadline passes, a final `dareTick`, then
+    `dareEnd { dareId, winners: sessionWinners(sess), reason: endReason or "timeout" }`, then
+    `applyAction(state, HOST, { type: "dareResult", winners })` and the usual `state` broadcast.
+  - Eviction safety: a `dare` watchdog alarm (every 5 s, capped at the deadline) and every incoming
+    message rebuild the dare from storage if memory was lost, catch the saved session up to wall
+    time with bots (lost human inputs simply did not happen), restart the loop, and settle it
+    if it is over or past its deadline (verified locally by restarting `wrangler dev` mid-dare).
+  - A socket that connects mid-dare gets `dareStart` and the current `dareTick` after `state`.
+- Env overrides (strings, ms): `TAKEOVER_MS`, `AFK_MS`, `AUTOSTART_MS`. `TEST_HOOKS = "1"` enables
+  the test-only message `{ t: "testCard", card }` (before your own roll: you are put on a declined
+  company space with that Hustle card on top of the deck). Set it only for local runs
+  (`npm run dev:test -w @bgo/worker` = `wrangler dev --var TEST_HOOKS:1`); never in wrangler.toml or prod.
+- Smoke test: `apps/worker/scripts/smoke.mjs` (`BASE`, default `http://localhost:8787`; root
+  `npm run smoke`). Delete `apps/worker/.wrangler` first. It checks private-room create/join, name
+  sanitizing, host-only start, stale version, rejected client `dareResult` and malformed actions, a
+  rock-paper-scissors dare against a bot with human inputs settled end to end (needs `TEST_HOOKS`;
+  skipped against a non-local `BASE` without it), bot progress in the private game and in an all-bot
+  fresh quick-play game, quick play joining a room with a human, `/api/stats`, `/lobby` and
+  input validation. Prints `SMOKE OK`.
+- Deploy: from `apps/worker`, `npx wrangler deploy --var "ALLOWED_ORIGINS:<pages origin>"`, with the
   Cloudflare token and account id in the gitignored root `.env`.
 
 ## Phase 3: Web (apps/web)

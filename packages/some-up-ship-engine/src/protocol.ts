@@ -22,6 +22,10 @@
 //      applyAction(state, HOST, { type: "dareResult", winners }), then broadcasts `state` as usual.
 //      Only the host (server, or the solo client) may submit dareResult; a client that sends it in an
 //      `action` message gets an error.
+//   When every participant is a bot, the server skips the real-time session: no dareStart/dareTick;
+//   after about 2 s it sends `dareEnd` with reason "simulated" (clients learn of the dare from the
+//   `dareStart` game event in the `state` message and from view.pending).
+//   A client that connects mid-dare gets `dareStart` and the current `dareTick` right after `state`.
 // Solo mode runs exactly the same steps in the browser with a local timer.
 
 import type { Action, BotLevel, DareState, GameEvent, PlayerView } from "./types";
@@ -87,9 +91,11 @@ export type ServerMsg =
   | { t: "pong" };
 
 /** HTTP API on the worker (all JSON, CORS-enabled):
- *  POST /api/some-up-ship/quickplay        -> { code }  body { fresh?: boolean, numPlayers?: 2..4 }
+ *  POST /api/some-up-ship/quickplay        -> { code }  body { playerId?, fresh?: boolean, numPlayers?: 2..4 (default 4) }
  *  GET  /api/some-up-ship/lobby            -> { joinable, playersOnline }
- *  POST /api/some-up-ship/rooms            body { isPublic: boolean, numPlayers: 2..4, botLevel? } -> { code }
+ *  POST /api/some-up-ship/rooms            body { playerId?, isPublic: boolean, numPlayers: 2..4, botLevel? } -> { code }
+ *    playerId (optional; the same id later sent in `hello`) reserves a seat for 30 s and, for
+ *    /rooms, makes the creator the host. Without it the first human to sit becomes host.
  *  GET  /api/some-up-ship/rooms/:code      -> RoomInfo (404 if missing)
  *  GET  /api/some-up-ship/rooms/:code/ws   (WebSocket upgrade)
  *  GET  /api/stats                         -> { games: { "some-up-ship": { playersOnline, joinable } } }

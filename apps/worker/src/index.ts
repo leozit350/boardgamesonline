@@ -1,0 +1,130 @@
+// Board Games Online worker entry point.
+//
+// Every game owns its Durable Object classes and its routes under /api/<gameId>/...
+// GET /api/stats aggregates one entry per game (key = the game's `statsKey` in the web registry),
+// each from a single cheap call to that game's lobby DO.
+//
+// Some Up Ship (packages/some-up-ship-engine/src/protocol.ts), DOs SusRoom (one per code) / SusLobby (singleton):
+//   GET  /                                    health text
+//   GET  /api/stats                           -> { games: { "some-up-ship": { playersOnline, joinable } } }
+//   POST /api/some-up-ship/quickplay          body { playerId?, fresh?, numPlayers? } -> { code }
+//   GET  /api/some-up-ship/lobby              -> { joinable, playersOnline }
+//   POST /api/some-up-ship/rooms              body { playerId?, isPublic, numPlayers, botLevel? } -> { code }
+//   GET  /api/some-up-ship/rooms/:code        -> RoomInfo (404 if missing)
+//   GET  /api/some-up-ship/rooms/:code/ws     WebSocket upgrade, handled by SusRoom
+// `playerId` (the client's random id) lets the server reserve a seat for 30 s before the socket opens.
+// CORS origins come from env ALLOWED_ORIGINS (comma separated, "*" allowed).
+
+import type { Env } from "./env";
+import { CODE_RE, generateCode, originAllowed, validPlayerId } from "./util";
+import { QUICKPLAY_PLAYERS } from "./some-up-ship/lobby";
+import { isBotLevel, isPlayerCount } from "./some-up-ship/room";
+
+export { SusRoom } from "./some-up-ship/room";
+export { SusLobby } from "./some-up-ship/lobby";
+
+function corsHeaders(env: Env, req: Request): Record<string, string> {
+  const allow = originAllowed(env, req.headers.get("Origin"));
+  const h: Record<string, string> = { Vary: "Origin" };
+  if (allow) {
+    h["Access-Control-Allow-Origin"] = allow;
+    h["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+    h["Access-Control-Allow-Headers"] = "Content-Type";
+    h["Access-Control-Max-Age"] = "86400";
+  }
+  return h;
+}
+
+function json(data: unknown, status: number, cors: Record<string, string>): Response {
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...cors } });
+}
+
+async function readBody(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const text = await req.text();
+    if (text.length > 4096) return {};
+    const v = JSON.parse(text || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const SUS = "/api/some-up-ship";
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const cors = corsHeaders(env, req);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (path === "/" && req.method === "GET") return new Response("Board Games Online server OK\n", { headers: { "Content-Type": "text/plain", ...cors } });
+
+    try {
+      if (path === "/api/stats" && req.method === "GET") {
+        const games: Record<string, { playersOnline: number; joinable: number }> = {};
+        try {
+          games["some-up-ship"] = await env.SUS_LOBBY.get(env.SUS_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("some-up-ship stats failed", e);
+        }
+        return json({ games }, 200, cors);
+      }
+
+      if (path === `${SUS}/quickplay` && req.method === "POST") {
+        const body = await readBody(req);
+        if (body.playerId !== undefined && !validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        let n = QUICKPLAY_PLAYERS;
+        if (body.numPlayers !== undefined) {
+          if (!isPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+          n = body.numPlayers;
+        }
+        const lobby = env.SUS_LOBBY.get(env.SUS_LOBBY.idFromName("lobby"));
+        const code = await lobby.quickplay((body.playerId as string | undefined) ?? null, body.fresh === true, n);
+        return json({ code }, 200, cors);
+      }
+
+      if (path === `${SUS}/lobby` && req.method === "GET") {
+        return json(await env.SUS_LOBBY.get(env.SUS_LOBBY.idFromName("lobby")).stats(), 200, cors);
+      }
+
+      if (path === `${SUS}/rooms` && req.method === "POST") {
+        const body = await readBody(req);
+        if (body.playerId !== undefined && !validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+        const n = body.numPlayers === undefined ? QUICKPLAY_PLAYERS : body.numPlayers;
+        if (!isPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+        if (body.botLevel !== undefined && !isBotLevel(body.botLevel)) return json({ error: "bad_bot_level" }, 400, cors);
+        const playerId = (body.playerId as string | undefined) ?? null;
+        for (let i = 0; i < 8; i++) {
+          const code = generateCode();
+          const room = env.SUS_ROOM.get(env.SUS_ROOM.idFromName(code));
+          const ok = await room.init({ code, isPublic: body.isPublic === true, numPlayers: n, hostId: playerId, reservePlayerId: playerId, startNow: false, botLevel: body.botLevel as never });
+          if (ok) return json({ code }, 200, cors);
+        }
+        return json({ error: "no_code" }, 503, cors);
+      }
+
+      const rm = path.match(/^\/api\/some-up-ship\/rooms\/([^/]+)(\/ws)?$/);
+      if (rm && req.method === "GET") {
+        const code = decodeURIComponent(rm[1]).toUpperCase();
+        if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+        const stub = env.SUS_ROOM.get(env.SUS_ROOM.idFromName(code));
+        if (rm[2]) {
+          if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+          const origin = req.headers.get("Origin");
+          if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+          return stub.fetch(req);
+        }
+        const info = await stub.info();
+        if (!info) return json({ error: "not_found" }, 404, cors);
+        return json(info, 200, cors);
+      }
+
+      return json({ error: "not_found" }, 404, cors);
+    } catch (e) {
+      console.error("request failed", e);
+      return json({ error: "internal" }, 500, cors);
+    }
+  },
+} satisfies ExportedHandler<Env>;
