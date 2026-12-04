@@ -49,18 +49,27 @@ function ownTurnExtras(v: PlayerView, me: SeatView, level: BotLevel, pre: boolea
   const reserve = RESERVE[level];
   if (canDeclare(v, me, level)) return { type: "declare" };
   if (me.keepers.includes("raider")) {
+    // one raid uses the card up: take every profitable company from the best target, best margin first
     let best: Action | null = null;
     let bestGain = 300;
     for (const q of v.players) {
       if (q.seat === me.seat) continue;
-      for (const c of COMPANY_IDS) {
+      let budget = me.cash - reserve;
+      let gain = 0;
+      const purchases: { company: CompanyId; shares: number }[] = [];
+      const cos = COMPANY_IDS.filter((c) => q.shares[c] > 0 && v.prices[c] > lowestPrice(c))
+        .sort((a, b) => v.prices[b] / lowestPrice(b) - v.prices[a] / lowestPrice(a));
+      for (const c of cos) {
         const lo = lowestPrice(c);
-        const n = Math.min(q.shares[c], Math.floor((me.cash - reserve) / lo));
-        const gain = n * (v.prices[c] - lo);
-        if (n > 0 && gain > bestGain) {
-          bestGain = gain;
-          best = { type: "raid", target: q.seat, purchases: [{ company: c, shares: n }] };
-        }
+        const n = Math.min(q.shares[c], Math.floor(budget / lo));
+        if (n <= 0) continue;
+        purchases.push({ company: c, shares: n });
+        budget -= n * lo;
+        gain += n * (v.prices[c] - lo);
+      }
+      if (purchases.length && gain > bestGain) {
+        bestGain = gain;
+        best = { type: "raid", target: q.seat, purchases };
       }
     }
     if (best) return best;

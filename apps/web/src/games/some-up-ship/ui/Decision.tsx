@@ -99,7 +99,6 @@ function Manage({ v, me, pre, send, names, forced }: { v: PlayerView; me: number
           <div class="btn-wrap">{p.trophies.filter((t) => !p.hocked.includes(t)).map((t) => <button key={t} class="btn small" onClick={() => send({ type: "hock", trophy: t })}>{TROPHIES[t].name}</button>)}</div>
         </div>
       )}
-      {!forced && p.keepers.includes("raider") && <Raid v={v} me={me} send={send} names={names} />}
     </div>
   );
 }
@@ -130,22 +129,35 @@ function Raid({ v, me, send, names }: { v: PlayerView; me: number; send: Send; n
   const [t, setT] = useState<number | null>(targets[0] ?? null);
   const tgt = t !== null && targets.includes(t) ? t : targets[0] ?? null;
   const theirs = tgt === null ? [] : COMPANY_IDS.filter((c) => v.players[tgt].shares[c] > 0);
-  const [co, setCo] = useState<CompanyId | null>(null);
-  const c = co && theirs.includes(co) ? co : theirs[0] ?? null;
-  const max = tgt === null || !c ? 0 : Math.min(v.players[tgt].shares[c], Math.floor(v.players[me].cash / lowestPrice(c)));
-  const [n, setN] = useNum(max, [tgt, c, max]);
-  if (tgt === null) return <div class="m-sec"><h4>Corporate Raider</h4><p class="hint">Nobody has shares to raid.</p></div>;
+  const [amt, setAmt] = useState<Partial<Record<CompanyId, number>>>({});
+  useEffect(() => setAmt({}), [tgt]);
+  const cash = v.players[me].cash;
+  const picks = theirs.map((c) => ({ company: c, shares: Math.min(amt[c] ?? 0, v.players[tgt!].shares[c]) })).filter((x) => x.shares > 0);
+  const cost = picks.reduce((a, x) => a + x.shares * lowestPrice(x.company), 0);
+  const count = picks.reduce((a, x) => a + x.shares, 0);
+  if (tgt === null) return <div class="m-sec raid"><h4>Corporate Raider</h4><p class="hint">Nobody has shares to raid yet. Keep the card for later.</p></div>;
+  const spentElsewhere = (c: CompanyId) => cost - Math.min(amt[c] ?? 0, v.players[tgt].shares[c]) * lowestPrice(c);
   return (
-    <div class="m-sec">
+    <div class="m-sec raid" data-testid="raid">
       <h4>Corporate Raider</h4>
-      <div class="opps">{targets.map((s) => <button key={s} class={`btn small${s === tgt ? " primary" : ""}`} onClick={() => setT(s)}>{names[s]}</button>)}</div>
-      <div class="co-pick">{theirs.map((h) => <button key={h} type="button" class={`co-btn${h === c ? " on" : ""}`} style={{ "--cc": COMPANIES[h].color }} onClick={() => setCo(h)}>{COMPANIES[h].short} <small>{v.players[tgt].shares[h]}</small></button>)}</div>
-      {c && max >= 1 ? (
-        <div class="buy-row">
-          <Amount value={Math.min(n, max)} min={1} max={max} onChange={setN} label="Shares to raid" />
-          <button class="btn" onClick={() => send({ type: "raid", target: tgt, purchases: [{ company: c, shares: Math.min(n, max) }] })}>Raid at {money(lowestPrice(c))} · {money(Math.min(n, max) * lowestPrice(c))}</button>
-        </div>
-      ) : <p class="hint">Not enough cash.</p>}
+      <p class="hint">Buy any of one opponent's shares at each company's lowest board price. The card is used up after one raid, so pick everything you want first.</p>
+      <div class="opps">{targets.map((s) => <button key={s} type="button" class={`btn small${s === tgt ? " primary" : ""}`} aria-pressed={s === tgt} onClick={() => setT(s)}>{names[s]}</button>)}</div>
+      {theirs.map((c) => {
+        const held = v.players[tgt].shares[c];
+        const max = Math.max(0, Math.min(held, Math.floor((cash - spentElsewhere(c)) / lowestPrice(c))));
+        const val = Math.min(amt[c] ?? 0, max);
+        return (
+          <div key={c} class="raid-row">
+            <span class="co-btn on" style={{ "--cc": COMPANIES[c].color }}>{COMPANIES[c].short} <small>{held} @ {money(lowestPrice(c))}</small></span>
+            {max >= 1 ? <Amount value={val} min={0} max={max} onChange={(n) => setAmt({ ...amt, [c]: n })} label={`${COMPANIES[c].short} shares to raid`} /> : <small class="hint">can't afford</small>}
+          </div>
+        );
+      })}
+      <div class="d-main">
+        <button class="btn primary" data-testid="raid-go" disabled={count === 0 || cost > cash} onClick={() => send({ type: "raid", target: tgt, purchases: picks })}>
+          {count === 0 ? "Pick shares to raid" : `Raid ${plural(count, "share")} · ${money(cost)}`}
+        </button>
+      </div>
     </div>
   );
 }
@@ -185,6 +197,7 @@ export function Decision({ v, me, names, send, picking, setPicking }: { v: Playe
               {!pre && <button class="btn primary big" data-testid="end-turn" onClick={() => send({ type: "endTurn" })}>End turn</button>}
               <button class="btn ghost" aria-expanded={manage} onClick={() => setManage(!manage)}>{manage ? "Hide" : pre ? "Sell / build / mortgage" : "Build / mortgage"}</button>
             </div>
+            {p.keepers.includes("raider") && <Raid v={v} me={me} send={send} names={names} />}
             {manage && <Manage v={v} me={me} pre={pre} send={send} names={names} />}
           </>
         );

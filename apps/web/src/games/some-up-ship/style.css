@@ -410,3 +410,4 @@
   .hc-title { font-size: 1.05rem; }
   .hc-text { font-size: .8rem; }
 }
+.raid-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
