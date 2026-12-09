@@ -21,6 +21,10 @@ recreation of the rules of a 2009 city-building property game; its original titl
 `GAME_META.credit` (Home and How to play footer) and the README credit. See the "Skyline" section
 at the end of this document.
 
+The fourth game is **Life Lanes** (id `life-lanes`, package `@bgo/life-lanes-engine`), an unofficial
+recreation of the rules of a 2007 life-themed spin-and-move game; its original title appears only
+in `GAME_META.credit` (game footer) and the README credit. See the "Life Lanes" section at the end.
+
 Status: **phase 1** (this document, root scaffolding, the engine with tests) and **phase 2** (the
 worker) are done. **Phase 3** (web) is specified in the last sections and is built from
 this document.
@@ -52,6 +56,10 @@ packages/skyline-engine        @bgo/skyline-engine: Skyline board data, rules, b
 apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...;
                                SkylineRoom, SkylineLobby, /api/skyline/...; /api/stats
 apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/, games/skyline/
+
+packages/life-lanes-engine     @bgo/life-lanes-engine: Life Lanes (see "Life Lanes" below)
+apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...; LifeRoom, LifeLobby, /api/life-lanes/...; /api/stats
+apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/, games/life-lanes/
 docs/DESIGN.md                 this file
 ```
 
@@ -855,3 +863,139 @@ Data that could not be checked against the published game, and rules decisions o
   blocks stand; skyscraper / tower doubling follows the buildings, never stacks; the rent pass
   cancels one payment; mortgaged districts score 0; specials without pressing the Build button;
   mortgages, buy-backs and deals only on your own turn or while in debt.
+
+## Life Lanes
+
+Spin-and-move life game for 2 to 4 players (id `life-lanes`, engine `packages/life-lanes-engine`,
+worker `apps/worker/src/life-lanes/`, web `apps/web/src/games/life-lanes/`). Unofficial recreation
+of the rules of a 2007 life-themed board game with an electronic tracker; the original title
+appears only in `GAME_META.credit` (game footer) and the README credit. The tracker is called the
+"Life Pad". Careers, job titles, card texts, house and car names and all art are our own.
+
+### Data file
+
+**Everything printed on the board, the cards or the career table is in one file:
+`packages/life-lanes-engine/src/data.ts`.** It has four parts: (1) numbers, (2) the 24 careers,
+(3) the board (lane contents plus the drawing geometry), (4) the 84 LIFE cards. The engine only
+reads its exports, so the file can be replaced as long as the exported names and shapes stay.
+Items still marked `PLACEHOLDER` there are listed below. Tests check the printed special-space
+counts and the minimum spacing of the drawn spaces, so they flag a board edit that breaks either.
+
+### Rules (authoritative: `src/game.ts`, numbers in `src/data.ts` and `src/constants.ts`)
+
+- Setup: on their first turn each player picks a career (step 1, $5,000) and a START space. The
+  first player is random (seeded); a year is one turn for everyone, the host sets the number of
+  years (3..20, default 10; quick play 8).
+- Turn start (the Life Pad): assets age (houses +6 %, cars depreciate; a luxury car becomes a
+  classic at 15 years and then gains $5k a year), salary is paid (minus 10 % per child, max 40 %,
+  and 10 % per car), +$5,000 on the first turn, 10 % interest on a negative balance, then per-turn
+  LIFE: married +1,500, +350 per child, +100 per house, +100 economy car, +200 luxury car.
+- Then spin 1..10 (+1 economy car, +2 luxury car) and move, or jump to any START space (the turn
+  ends there, nothing resolves).
+- Board: a central ring links the four STARTs (clockwise Love It, Live It, Learn It, Earn It, three
+  blank spaces between STARTs). From a START a player goes into its section's main loop or on round
+  the ring. Each main loop (26 spaces) returns to its START and has one side loop: Earn It's
+  Business Venture lane, Learn It's Ph.D lane, Live It's Auction lane, Love It's baby lane (after
+  STOP Try for a Baby). At every fork the player chooses (`route` pending).
+- Red spaces stop the move and resolve; pink spaces resolve when passed or landed on; others only
+  when landed on. Blank and START spaces draw a LIFE card: the event for the section of the space.
+- Spaces: +1 / +2 Promotion (a "c" step needs CHANCE 1 or 2; on +2 a CHANCE 0 may retry once),
+  Business Venture / Auction (stake $10k..$100k in steps of $10k; CHANCE 1/2 doubles, 0 loses;
+  decline = LIFE card), Pay Tuition $20,000 then Earn Degree (+2,000 LIFE), Pay Tuition $10,000 then
+  STOP Earn a Ph.D (+3,000 LIFE, +1 promotion), May Choose a New Career (switch at the same step,
+  requirements apply), STOP Pay Travel Expenses ($20,000), Good Times and Awesome Adventure (+1,000
+  LIFE each), STOP Get Married (others pay $1,000 each, +3,000 LIFE; anniversary when already
+  married: $500 each, +3,000 LIFE), STOP Try for a Baby (CHANCE 0 none, 1 baby, 2 twins), Baby Boy,
+  Baby Girl, Twins (max 2 babies a year and 9 in all; each other player pays $500 per baby), House
+  ($200k / $500k / $1M, max one of each) and Car ($10k / $50k, max one of each): buy, sell at the
+  current value, or decline for a LIFE card. Lottery: the lander picks 3 numbers of 1..10, every
+  other player 1, the wheel spins until a picked number comes up; the pot starts at $50,000 and
+  grows $25,000 after each year nobody won it.
+- LIFE card effects (`Effect` in `data.ts`): cash, LIFE (either sign), +1 promotion, move the salary
+  back one step, lose one year's salary, go to a section's START (the move ends), every other
+  player gains/pays, every player gains LIFE, cash per child, adopt twins, restart in a new career,
+  and "choose another player" (`target` pending: the effect happens to them, optionally only
+  players with children, optionally moving their pawn to yours).
+- End: after the last year every house and car is sold at its current value, money converts to
+  LIFE at the secret rate ($80..$120 per point, drawn at the start; savings round down, debt rounds
+  up against you), most LIFE wins, ties share. `viewFor` hides the rate (null) until game over, plus
+  the deck order and the RNG.
+
+### Engine API (`packages/life-lanes-engine/src/index.ts`)
+
+`createGame({ numPlayers, seed, years? })`, `applyAction(state, seat, action)` (pure, no clock;
+throws `RuleError { code }`), `isLegal`, `toAct`, `defaultAction` (spin, first route option,
+keep career / first restart option, decline, first target, lowest free lottery numbers),
+`legalActions`, `viewFor(state, seat | null)`, `chooseBotAction(view, level, rng)` (easy / normal /
+hard; well under 1 ms), `botDelayMs`, `animationMs`, `ANIM_MS`, data and rules helpers. Actions:
+`setup {career, start}`, `spin`, `jump {start}`, `route {to}`, `career {career}`, `invest {amount}`,
+`buy {item}`, `sell {item}`, `decline`, `pick {numbers}`, `target {seat}`.
+
+Bots: easy picks mostly at random; normal values each section (promotion lookahead, degree unlock
+value, marriage and children against salary cuts) with noise; hard adds a path value over the next
+spaces at forks, jumps to the best START when the gap is worth it, and picks targets (help the
+weakest, hurt the leader). 200-game 4-player check (hard, normal, easy, hard): wins hard 78 / 72,
+normal 35, easy 15.
+
+### Worker and web
+
+`LifeRoom` / `LifeLobby` (migration `v4`, bindings `LL_ROOM` / `LL_LOBBY`) behave like `ArtRoom`
+without auctions: seats 2..4, host config `numPlayers`, `botLevel`, `years`; one alarm for bot,
+turn (decision timeout `TIMEOUTS`: 40 s; `AFK_MS` overrides), takeover, autostart, reservations and
+idle. Routes `/api/life-lanes/quickplay`, `/lobby`, `/rooms` (`years` validated: `bad_years`),
+`/rooms/:code`, `/rooms/:code/ws`; `"life-lanes"` in `/api/stats`. Smoke test
+`apps/worker/scripts/smoke-life-lanes.mjs` (`npm run smoke:life-lanes`, `BASE=<url>`; checks that
+no view leaks the rate or the deck).
+
+Web routes `#/life-lanes`, `#/life-lanes/room/CODE`, `#/life-lanes/solo?n=2..4&years=&levels=...`.
+CSS scoped under `.ll` / `ll-`. The table: the SVG board (discs on track lines, red STOP
+octagons, pink pass-through spaces, tap a space for its name), the animated spinner (also used for
+CHANCE 0/1/2 and the lottery wheel), the decision panel, the Life Pad (money, LIFE, salary ladder,
+family and assets, with floaters; tabs for every player), standings, the "Life story" log, LIFE
+card pop-ups, and a game-over sheet revealing the rate. On narrow screens everything stacks under
+the board. Debug hook `window.__ll` (`state`, `view`, `act`, `load`, `ctrl`, `autopilot(on)`,
+`debug { delayScale, autopilot }`, `animScale`).
+
+### Placeholder data (marked `PLACEHOLDER` in `data.ts`)
+
+- **Spin range 1..10.** Not in the found sources (they note keys 4 and 9 may be unused; unresolved).
+- **Space-by-space order.** The board shape (ring of STARTs, four petal loops, side lanes) and the
+  special spaces with their counts and printed amounts follow a photo of the published board; the
+  order of spaces along each lane, the number of blank spaces and where the side loops fork and
+  rejoin are our approximation.
+- **One LIFE card** of the 84 is our own (83 were transcribed; their amounts and effects follow the
+  published cards, the wording is ours).
+- **CHANCE faces 0, 1, 2 equally likely.**
+- **Lottery pot** $50,000 at the start and after a win; +$25,000 per year nobody won.
+- **Baby gift** $500 from each other player per baby.
+- **Secret rate** a whole number of dollars in $80..$120, uniform.
+
+### Assumptions and resolved conflicts
+
+- Degree and Ph.D cost: the brief's tips say $20k / $10k; the board prints those amounts on the two
+  Pay Tuition spaces in front of the degree and Ph.D. Resolved: the tuition spaces carry the cost
+  (`DEGREE_COST` = `PHD_COST` = 0), so nobody pays twice. Tuition is owed only when the degree / Ph.D
+  right after it can still be earned; otherwise the tuition space draws a LIFE card.
+- Earlier placeholder board (four 24-space loops with crossings) replaced by the photo's shape: a
+  ring of STARTs with four main loops and side loops. Moving between sections happens via the ring
+  (or by jumping to a START), not by crossings.
+- Ring spaces between STARTs are blank and belong to the section of the START they lead to (their
+  LIFE card uses that section's event).
+- A space whose action cannot happen (top step, missing degree, Ph.D without degree, already own
+  every house / car on offer, baby cap reached, no career to switch to) draws a LIFE card.
+- A Ph.D needs a degree.
+- Economy and luxury car move bonuses and LIFE add up when a player owns both.
+- Debt is allowed for anything (buying, paying, staking); 10 % interest at each turn start.
+- Switching careers keeps the step; switching into a "c" step needs a CHANCE success.
+- Jumping to a START ends the turn without resolving it.
+- Per-turn LIFE: +350 per child is applied every turn (like marriage's +1,500), in addition to
+  nothing extra at birth.
+- Unstarted players (before their first turn) still pick a lottery number when someone else lands
+  on a lottery space.
+- Card effects: "choose another player" effects happen immediately to the chosen player (a pawn
+  sent to START or to your space does not resolve that space); a card that moves you ends your
+  move; "adopt twins" adds children only when married, and the card's cash / LIFE apply either way;
+  "change of heart" restarts in a different career at step 1 and cannot be declined.
+- Marriage and baby gifts, anniversary and house / car prices come from the brief's rules digest;
+  house and car names are ours.
+- Quick play: 4 seats, 8 years. Decision timeout 40 s; then the default action is applied.

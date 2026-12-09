@@ -30,6 +30,14 @@ class_name = "SkylineRoom"
 name = "SKY_LOBBY"
 class_name = "SkylineLobby"
 
+[[durable_objects.bindings]]
+name = "LL_ROOM"
+class_name = "LifeRoom"
+
+[[durable_objects.bindings]]
+name = "LL_LOBBY"
+class_name = "LifeLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SusRoom", "SusLobby"]
@@ -41,3 +49,7 @@ new_sqlite_classes = ["ArtRoom", "ArtLobby"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["SkylineRoom", "SkylineLobby"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["LifeRoom", "LifeLobby"]

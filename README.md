@@ -49,12 +49,26 @@ drop-in bots, quick play, private rooms, and solo games against bots in the brow
 Unofficial recreation of the rules of Monopoly City (Hasbro, 2009). Not affiliated with or endorsed
 by Hasbro. District names, card text, the board and every graphic are original.
 
+### Life Lanes
+
+A spin-and-move life game for 2 to 4 players. Pick one of 24 careers, then spin around four looping
+sections (Earn It, Learn It, Live It, Love It) linked by a ring of START spaces: climb the salary
+ladder, earn a degree and a Ph.D, travel, invest in ventures and auctions, marry, raise children,
+buy houses and cars, and play the lottery. Every other space draws a LIFE card with a different
+event for each section. A pocket "Life Pad" tracks money and LIFE points; at the end everything is
+sold and money turns into LIFE points at a secret rate revealed only when the game is over. Online
+rooms with drop-in bots, quick play, private rooms, and solo games against bots in the browser.
+
+Unofficial recreation of the rules of The Game of Life: Twists & Turns (Hasbro, 2007). Not
+affiliated with or endorsed by Hasbro. All names, card texts, job titles and art are original.
+
 ## Repository layout
 
 ```
 packages/some-up-ship-engine   Some Up Ship: rules, bots, mini-games and protocol types (pure TypeScript)
 packages/art-engine            Art: rules, bots and protocol types (pure TypeScript)
 packages/skyline-engine        Skyline: board data, rules, bots and protocol types (pure TypeScript)
+packages/life-lanes-engine     Life Lanes: rules, bots, protocol types; all board/card/career data in src/data.ts
 apps/worker                    Cloudflare Worker + Durable Objects (one room and one lobby class per game)
 apps/web                       Vite + Preact hub and game clients
 docs/DESIGN.md                 architecture, rules spec, house rules, protocol
@@ -69,6 +83,7 @@ npm run typecheck  # tsc for every package
 npm run smoke      # Some Up Ship worker smoke test (needs a running worker)
 npm run smoke:art  # Art worker smoke test (BASE=<url> to target another server)
 npm run smoke:skyline  # Skyline worker smoke test (BASE=<url>)
+npm run smoke:life-lanes  # Life Lanes worker smoke test (BASE=<url>)
 ```
 
 See `docs/DESIGN.md` for the full design.

@@ -7,14 +7,15 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w @bgo/some-up-ship-engine && npm run test -w @bgo/art-engine && npm run test -w @bgo/skyline-engine",
-    "typecheck": "tsc -p packages/some-up-ship-engine && tsc -p packages/art-engine && tsc -p packages/skyline-engine && tsc -p apps/worker && tsc -p apps/web",
+    "test": "npm run test -w @bgo/some-up-ship-engine && npm run test -w @bgo/art-engine && npm run test -w @bgo/skyline-engine && npm run test -w @bgo/life-lanes-engine",
+    "typecheck": "tsc -p packages/some-up-ship-engine && tsc -p packages/art-engine && tsc -p packages/skyline-engine && tsc -p packages/life-lanes-engine && tsc -p apps/worker && tsc -p apps/web",
     "dev": "npm run dev:worker & npm run dev:web",
     "dev:web": "npm run dev -w @bgo/web",
     "dev:worker": "npm run dev -w @bgo/worker",
     "smoke": "node apps/worker/scripts/smoke.mjs",
     "smoke:art": "node apps/worker/scripts/smoke-art.mjs",
-    "smoke:skyline": "node apps/worker/scripts/smoke-skyline.mjs"
+    "smoke:skyline": "node apps/worker/scripts/smoke-skyline.mjs",
+    "smoke:life-lanes": "node apps/worker/scripts/smoke-life-lanes.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

@@ -12,6 +12,7 @@
   "dependencies": {
     "@bgo/art-engine": "*",
     "@bgo/skyline-engine": "*",
+    "@bgo/life-lanes-engine": "*",
     "@bgo/some-up-ship-engine": "*"
   },
   "devDependencies": {
