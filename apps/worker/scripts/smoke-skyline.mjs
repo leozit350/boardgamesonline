@@ -82,6 +82,8 @@ function act(c) {
     }, 150 + Math.random() * 400);
     return;
   }
+  // Humans send every district they land on to auction, so auctions come up often enough.
+  if (p.kind === "buyOffer") { send(c, { t: "action", version: v.version, action: { type: "decline" } }); return; }
   if (p.kind === "deal") { send(c, { t: "action", version: v.version, action: { type: "accept" } }); return; }
   if (p.kind === "build" && c.offerTo !== null && !c.offered && v.roll.deals === 0) {
     const mine = v.districts.findIndex((x) => x.owner === me && !x.mortgaged);
@@ -175,7 +177,9 @@ results.statsCountsOnline = (statsWhile.games?.skyline?.playersOnline ?? 0) >= 1
 send(D, { t: "stand" });
 await until(() => D.seat === null && D.view?.viewer === null, 3000);
 const dv0 = D.view?.version ?? 0;
-await until(() => (D.view?.version ?? 0) >= dv0 + 15, 60000);
+// Auctions run a fixed 50 s clock even between bots, so allow a couple of them.
+const rollers = () => new Set(D.stateEvents.filter((e) => e.type === "dice").map((e) => e.seat)).size;
+await until(() => (D.view?.version ?? 0) >= dv0 + 15 && rollers() >= 2, 150000);
 const moving = new Set(D.stateEvents.filter((e) => e.type === "dice").map((e) => e.seat));
 console.log("bot-only game: versions", dv0, "->", D.view?.version, "seats seen rolling", [...moving]);
 results.botsMoving = D.seat === null && (D.view?.version ?? 0) >= dv0 + 15 && moving.size >= 2;
