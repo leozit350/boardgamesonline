@@ -2,12 +2,16 @@ import type { SusLobby } from "./some-up-ship/lobby";
 import type { SusRoom } from "./some-up-ship/room";
 import type { ArtLobby } from "./art/lobby";
 import type { ArtRoom } from "./art/room";
+import type { LifeLobby } from "./life-lanes/lobby";
+import type { LifeRoom } from "./life-lanes/room";
 
 export interface Env {
   SUS_ROOM: DurableObjectNamespace<SusRoom>;
   SUS_LOBBY: DurableObjectNamespace<SusLobby>;
   ART_ROOM: DurableObjectNamespace<ArtRoom>;
   ART_LOBBY: DurableObjectNamespace<ArtLobby>;
+  LL_ROOM: DurableObjectNamespace<LifeRoom>;
+  LL_LOBBY: DurableObjectNamespace<LifeLobby>;
   /** Comma-separated CORS origins ("*" allowed). Production values are passed at deploy time. */
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
