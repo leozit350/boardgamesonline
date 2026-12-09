@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@bgo/art-engine": "*",
+    "@bgo/life-lanes-engine": "*",
     "@bgo/some-up-ship-engine": "*",
     "preact": "^11.2.0"
   },
