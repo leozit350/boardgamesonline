@@ -36,11 +36,25 @@ publisher. The 24 paintings are public-domain works from the Art Institute of Ch
 Museum of Art open-access collections (CC0); the in-game "How to play" page credits each one with a
 link to the museum. The board, text and every other graphic are original.
 
+### Skyline
+
+A city-building property game for 2 to 6 players. Roll around a 40-space track, buy districts or
+send them to a live 50-second auction, press the Build button every turn to see how many blocks
+(or a railroad) you may build, drop hazards such as a dump or a power plant on your rivals'
+districts, protect your own with bonus buildings, and crown your colour groups with stadiums,
+skyscrapers and the Skyline Tower. Timed deals, mortgages, the Lockup and Lucky break cards. The
+richest player after the chosen number of rounds (or the last one standing) wins. Online rooms with
+drop-in bots, quick play, private rooms, and solo games against bots in the browser.
+
+Unofficial recreation of the rules of Monopoly City (Hasbro, 2009). Not affiliated with or endorsed
+by Hasbro. District names, card text, the board and every graphic are original.
+
 ## Repository layout
 
 ```
 packages/some-up-ship-engine   Some Up Ship: rules, bots, mini-games and protocol types (pure TypeScript)
 packages/art-engine            Art: rules, bots and protocol types (pure TypeScript)
+packages/skyline-engine        Skyline: board data, rules, bots and protocol types (pure TypeScript)
 apps/worker                    Cloudflare Worker + Durable Objects (one room and one lobby class per game)
 apps/web                       Vite + Preact hub and game clients
 docs/DESIGN.md                 architecture, rules spec, house rules, protocol
@@ -54,6 +68,7 @@ npm test           # engine tests
 npm run typecheck  # tsc for every package
 npm run smoke      # Some Up Ship worker smoke test (needs a running worker)
 npm run smoke:art  # Art worker smoke test (BASE=<url> to target another server)
+npm run smoke:skyline  # Skyline worker smoke test (BASE=<url>)
 ```
 
 See `docs/DESIGN.md` for the full design.

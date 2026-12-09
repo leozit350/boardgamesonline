@@ -16,6 +16,11 @@ The second game is **Art** (id `art`, package `@bgo/art-engine`), an auction gam
 inspired by a 1970 board game; its original title appears only in `GAME_META.credit` (game footer)
 and the README credit. See the "Art" section at the end of this document.
 
+The third game is **Skyline** (id `skyline`, package `@bgo/skyline-engine`), an unofficial
+recreation of the rules of a 2009 city-building property game; its original title appears only in
+`GAME_META.credit` (Home and How to play footer) and the README credit. See the "Skyline" section
+at the end of this document.
+
 Status: **phase 1** (this document, root scaffolding, the engine with tests) and **phase 2** (the
 worker) are done. **Phase 3** (web) is specified in the last sections and is built from
 this document.
@@ -43,8 +48,10 @@ packages/some-up-ship-engine   @bgo/some-up-ship-engine: pure TypeScript rules, 
   src/minigames/                 one file per dare kind + registry.ts (sessions, simulateDare)
   test/                          vitest (120 s timeout; vitest.config.mjs)
 packages/art-engine            @bgo/art-engine: Art rules, bots, protocol types (see "Art" below)
-apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...; /api/stats
-apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/
+packages/skyline-engine        @bgo/skyline-engine: Skyline board data, rules, bots, protocol types (see "Skyline" below)
+apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...;
+                               SkylineRoom, SkylineLobby, /api/skyline/...; /api/stats
+apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/, games/skyline/
 docs/DESIGN.md                 this file
 ```
 
@@ -503,7 +510,7 @@ check). Events (`GameEvent`) explain each change for animation and the action lo
   (`SusLobby`), `src/some-up-ship/parse.ts` (strict action parser).
 - Durable Objects: **`SusRoom`** (one per room code, `idFromName(code)`) and **`SusLobby`** (single
   instance, `idFromName("lobby")`), bindings `SUS_ROOM` / `SUS_LOBBY`, migration tag `v1`
-  (`new_sqlite_classes`). Art's `ArtRoom` / `ArtLobby` use migration `v2`; the next game takes `v3`.
+  (`new_sqlite_classes`). Art's `ArtRoom` / `ArtLobby` use migration `v2`, Skyline's `SkylineRoom` / `SkylineLobby` `v3`; the next game takes `v4`.
 - Routes (CORS from `ALLOWED_ORIGINS`, comma-separated, `*` allowed; WebSocket upgrades from other
   origins get 403):
   - `GET /` health text.
@@ -726,3 +733,125 @@ auction moves chosen at fire time). Debug hook `window.__art` (`state`, `view`, 
 `ctrl`, `autopilot(on)`, `debug { delayScale, autopilot }`, `animScale`). Paintings: `paintings.ts`
 (24 public-domain works, CC0 images from the Art Institute of Chicago and the Cleveland Museum of
 Art) and `public/art/pNN.jpg` / `pNN-t.jpg`.
+
+---
+
+## Skyline
+
+City-building property game for 2 to 6 players (id `skyline`, engine `packages/skyline-engine`,
+worker `apps/worker/src/skyline/`, web `apps/web/src/games/skyline/`). Unofficial recreation of the
+rules of a 2009 board game; the original title appears only in `GAME_META.credit` and the README
+credit. District names, colours, card wording and all art are our own ("Lucky break" cards, the
+"Rent pass", the "Lockup", the "Skyline Tower").
+
+### Board data (`packages/skyline-engine/src/data.ts`)
+
+All board numbers live in this one file, and the engine reads nothing else: `GROUPS` (8 colour
+groups), `DISTRICTS` (22: group, price, land rent, residential / industrial block cost, skyscraper
+cost, rent for 1..8 blocks), `SPACES` (40 track spaces clockwise from Start), `GO_WAGE` ($2M),
+`LUCKY_CARDS` (25), `BUILD_ODDS`, `HAZARDS` / `BONUSES` / `HAZARD_SIZE`, `SUPPLY`. The track order,
+prices, rents, costs, wage, tax and card effects follow the published game; every assumption is
+listed under "Skyline: assumptions" below. Rule numbers (starting cash $37.7M, fines, stadium and
+tower cost, timers) are in `constants.ts`.
+
+### Rules (authoritative: `packages/skyline-engine/src/game.ts` and `rules.ts`)
+
+- Turn: roll two dice and move clockwise; passing or landing on Start pays the wage plus $1M per
+  stadium owned. Doubles roll again after the build phase; a third doubles in a row goes straight to
+  the Lockup.
+- Unowned district: buy it at its price, or it must go to auction (also when you cannot afford it).
+  Auctions are live: a fixed 50 s clock, bids from $10k and in $10k steps, anyone (the lander too)
+  may bid; passing is final; it ends when the clock runs out or nobody else may bid. No bids: the
+  district stays unowned. Another player's district: pay its rent value (the rent pass skips one
+  payment). A district with a railroad: after any rent you may jump to any other railroad district
+  and resolve it.
+- Rent value: land rent with no counting blocks, else `rent[blocks - 1]`; residential blocks do not
+  count under a hazard. A skyscraper doubles every district of its group; the owner's Skyline Tower
+  doubles all their districts; the two never stack (x2 at most). Mortgaged districts charge nothing.
+- Build phase (`build` pending): press the Build button once per roll (`pressBuild`): 1, 2 or 3
+  blocks, or a railroad (`BUILD_ODDS`). Blocks go on your own districts (residential or industrial,
+  at most 8 per district, from the box supply). Stadium ($2M; two districts of a group; one per
+  group; 2 in the game), skyscraper (whole group; 5 in the box) and the Skyline Tower ($7M; two
+  whole groups; 1) may be built in the build phase without the button. Also: remove a hazard from
+  your district ($500k per hazard block), mortgage (receive the current rent value) and buy back
+  (pay the amount received), up to 3 timed deals per roll, then `endTurn`.
+- Planning spaces offer one hazard and one bonus building (dump / park, prison / school, sewage /
+  water tower, power plant / wind farm). Hazards (2, 3, 3, 4 blocks) go on a rival's or an unowned
+  district, bonus buildings on yours or an unowned one; a district with one may not take the other.
+- Industry tax ($2M) only if you own industrial blocks; a tax waiver card is used automatically.
+  Auction spaces: put any unowned district up for auction. Rest stop: take the rent pass.
+- Lockup: pay $500k, use an exit card, or try for doubles (three tries, then pay and move). Rent and
+  building go on while inside.
+- Debts: a player who owes more than their cash must raise it (`raiseFunds`: mortgages, deals) or
+  is bankrupt: to a player, everything goes to the creditor; to the bank, districts return unowned.
+- End: when all but one player are bankrupt, or after the room's round limit (`ROUND_OPTIONS`:
+  0 = no limit, 10, 20 default, 30), with a 1500-turn valve. Score = cash + rent value of every
+  unmortgaged district; ties share the win.
+
+### Engine API (`packages/skyline-engine/src/index.ts`)
+
+`createGame({ numPlayers, seed, rounds })`, `applyAction(state, seat, action, now)` (pure; throws
+`RuleError { code }`), `isLegal`, `toAct` (bidders in an auction, `deal.to` for an offer),
+`timedEndsAt` (auction or offer deadline), `defaultAction` (HOST = -1 gets `timeUp`),
+`legalActions`, `legalSpecials`, `legalPlans`, `cardTargets`, `blocksLeft`, `rentValue`, `worth`,
+`viewFor(state, seat | null)` (drops the deck and RNG), `chooseBotAction(view, level, rng)`
+(easy / normal / hard, well under 1 ms), `botDelayMs`, `auctionBotDelayMs`, `animationMs`.
+Actions: `roll`, `payFine`, `useCard`, `buy`, `decline`, `bid`, `pass`, `timeUp`, `pick`, `skip`,
+`plan`, `choose`, `taxi`, `payRent`, `usePass`, `jump`, `pressBuild`, `build`, `railroad`,
+`removeHazard`, `special`, `mortgage`, `unmortgage`, `propose`, `accept`, `reject`, `cancel`,
+`endTurn`. Tests: `test/rules.test.ts` (rules and every card), `test/sim.test.ts` (whole games,
+legality of all listed / default / bot actions, view secrecy, hard beats easy, bot timing).
+
+### Worker (`SkylineRoom`, `SkylineLobby`, migration `v3`)
+
+Routes `/api/skyline/quickplay`, `/lobby`, `/rooms` (`numPlayers` 2..6, `botLevel`, `rounds` in
+`ROUND_OPTIONS`, else `bad_rounds`), `/rooms/:code`, `/rooms/:code/ws`; `"skyline"` in `/api/stats`.
+Bindings `SKY_ROOM` / `SKY_LOBBY`. Same seats, hosts, quick play, reclaim, rematch and lobby
+reporting as `ArtRoom`; the host may set `rounds` in the lobby. Timers (one alarm, 50 ms slack):
+`clock` at `timedEndsAt` (HOST `timeUp`; clients sending `timeUp` get `host_only`), `abot` per bot
+bidder (kept while the version is unchanged), `bot` for single-seat decisions and deal answers,
+`turn` (roll 30 s, decisions 45 s, build phase 90 s; not for deal answers), `takeover`,
+`autostart`, `resv`, `idle`. Bids and passes with a stale version are accepted within the same
+auction. Smoke test: `apps/worker/scripts/smoke-skyline.mjs` (`npm run smoke:skyline`,
+`BASE=<url>`): private room with two humans and a bot (turns, auctions with both humans bidding, an
+accepted deal, the Build button), secrets audit, all-bot quick-play game watched by a spectator,
+quick play joining a human, stats and validation. Prints `SMOKE OK`. Note: an all-bot game can sit
+in a 50 s auction, so the bot-progress check waits up to 150 s.
+
+### Web (`apps/web/src/games/skyline/`)
+
+Routes `#/skyline`, `#/skyline/room/CODE`, `#/skyline/solo?n=2..6&rounds=0|10|20|30&levels=...`.
+Dusk-city look scoped under `.sk` / `sk-`. The table: the 11 x 11 ring board (tile names hidden on
+narrow boards), a city plan in the middle drawing every district's buildings, dice and banners;
+the action panel (Build button, per-district build / special / hazard removal / mortgage controls,
+railroad placement, pickers for planning, cards, auctions and jumps, the deal composer and the deal
+answer with its countdown, the live auction panel with quick and custom bids); player panels; a
+district info panel with the rent table; the log and toasts; the game-over ranking. Solo mode runs
+the engine and bots in the browser (bots in a Web Worker). Debug hook `window.__sk` (`state`,
+`view`, `act`, `load`, `ctrl`, `autopilot(on)`, `debug { delayScale, autopilot }`, `animScale`).
+
+### Skyline: assumptions
+
+Data that could not be checked against the published game, and rules decisions of our own:
+
+- **Build button odds** (`BUILD_ODDS`): 1 block 35%, 2 blocks 30%, 3 blocks 20%, railroad 15%. The
+  original unit is electronic and no odds were found. The "Budget day" card uses the same odds.
+- **Hazard and bonus building counts** (`SUPPLY.hazards` / `bonuses`): 4 of each kind.
+- **Second industry tax** (space 38): $2M, same as space 4 (the printed amount was not legible).
+- **Block supply** counted in blocks (21 residential, 40 industrial: the totals of the 1/2/3-block
+  pieces in the box), not in individual pieces.
+- **Auctions**: a fixed 50 s clock (bids do not extend it); anyone may open, including the lander;
+  $10k minimum opening bid and raise; no bids leaves the district unowned.
+- **Deals**: proposed only in your own build phase or while raising funds, at most 3 per roll, 50 s
+  to answer; buildings stay on traded districts; no trading of cards.
+- **Game length**: a round limit chosen per room (default 20) stands in for a time limit.
+- **Bankruptcy to the bank**: districts return unowned, blocks / stadiums / skyscrapers / the tower
+  go back to the box, hazards, bonus buildings and railroads stay.
+- **Cards**: the tax waiver is used automatically; the cab ride is offered after a normal roll
+  only (not in the Lockup); "Earthquake" with no rival bonus building lets you build a hazard of your
+  choice instead; "every player gives you" cards take only what each can pay.
+- **House rules** (`HOUSE_RULES` in `constants.ts`): random first player; at most one hazard and
+  one bonus building per district (never both); land rent when only hazard-cancelled residential
+  blocks stand; skyscraper / tower doubling follows the buildings, never stacks; the rent pass
+  cancels one payment; mortgaged districts score 0; specials without pressing the Build button;
+  mortgages, buy-backs and deals only on your own turn or while in debt.
