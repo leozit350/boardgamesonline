@@ -5,7 +5,7 @@
 // number the published rules leave unknown. The engine (game.ts) only reads these exports, so this
 // file can be replaced wholesale as long as the exported names and shapes stay the same.
 //
-//   1. PLACEHOLDER NUMBERS     spin range, lottery prize growth
+//   1. PLACEHOLDER NUMBERS     spin range
 //   2. CAREERS                 24 careers x 7 salary steps (salaries and d/P/c requirements verified against
 //                              photos of the career cards; career and job titles are our own words)
 //   3. BOARD                   the ring of STARTs and the four section tracks, space by space (verified against
@@ -26,8 +26,8 @@ export const CHANCE_FACES = [0, 1, 2] as const;
  *  rolls through amounts and settles on one; range read from a film of the pod). */
 export const LOTTERY_PRIZE_MIN = 25_000;
 export const LOTTERY_PRIZE_MAX = 140_000;
-/** PLACEHOLDER: the prize grows by this much after every spin of a draw that nobody wins. */
-export const LOTTERY_GROWTH = 25_000;
+/** The prize grows by this much after every spin of a draw that nobody wins (seen on the pod). */
+export const LOTTERY_GROWTH = 20_000;
 /** Lottery numbers are picked from 1..LOTTERY_MAX. */
 export const LOTTERY_MAX = 10;
 /** Numbers the lander picks; every other player picks LOTTERY_OTHER_PICKS. */
