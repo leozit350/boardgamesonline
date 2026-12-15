@@ -4,7 +4,7 @@
 // Levels: 1 = bottom (32 spaces), 2 = middle (32 spaces), 3 = top (24 spaces). Space index 0 of
 // every level is its Pay Day corner; indices increase in the direction of play (clockwise).
 // Corner indices per level (see CORNERS): level 1 Start 0, Rent a Car 8, Lottery 16, Elevator 24;
-// level 2 Pay Day 0, Elevator 8, Atlantic City 16, Rent a Car 24; level 3 Pay Day 0, Rent a Car 6,
+// level 2 Pay Day 0, Rent a Car 8, Atlantic City 16, Elevator 24; level 3 Pay Day 0, Rent a Car 6,
 // Las Vegas 12, Elevator 18.
 
 export type Level = 1 | 2 | 3;
@@ -152,10 +152,10 @@ export const BOARDS: Readonly<Record<Level, readonly Space[]>> = {
     E, d("dallas-inwood-road"), T, d("washington-d-c-constitution-avenue"), d("intercity-trucking"), d("washington-d-c-arlington-blvd"), H, d("new-york-5th-avenue"),
   ],
   2: [
-    P, d("new-york-madison-avenue"), d("telephone-company"), d("new-york-broadway"), d("st-lawrence-shipping"), d("boston-newbury-street"), T, d("boston-hancock-street"),
-    E, d("dallas-preston-road"), S, d("houston-nolan-ryan-exp"), d("gulf-coast-shipping"), d("atlanta-moreland-avenue"), T, d("philadelphia-broad-street"),
-    A, d("san-francisco-powell-street"), T, d("minneapolis-hennepin-avenue"), d("pacific-bay-shipping"), d("minneapolis-groveland-avenue"), T, d("chicago-rush-street"),
-    R, d("miami-collins-avenue"), T, d("los-angeles-sunset-blvd"), d("shoreline-shipping"), d("denver-larimer-street"), S, d("seattle-empire-way"),
+    P, d("seattle-empire-way"), S, d("denver-larimer-street"), d("shoreline-shipping"), d("los-angeles-sunset-blvd"), T, d("miami-collins-avenue"),
+    R, d("chicago-rush-street"), T, d("minneapolis-groveland-avenue"), d("pacific-bay-shipping"), d("minneapolis-hennepin-avenue"), T, d("san-francisco-powell-street"),
+    A, d("philadelphia-broad-street"), T, d("atlanta-moreland-avenue"), d("gulf-coast-shipping"), d("houston-nolan-ryan-exp"), S, d("dallas-preston-road"),
+    E, d("boston-hancock-street"), T, d("boston-newbury-street"), d("st-lawrence-shipping"), d("new-york-broadway"), d("telephone-company"), d("new-york-madison-avenue"),
   ],
   3: [
     P, d("los-angeles-wilshire-blvd"), d("los-angeles-rodeo-drive"), d("atlantic-airlines"), T, d("miami-biscayne-blvd"),
@@ -170,7 +170,7 @@ export const TRACK_LENGTH: Readonly<Record<Level, number>> = { 1: 32, 2: 32, 3: 
 export interface Corners { payday: number; rentcar: number; gamble: number; elevator: number }
 export const CORNERS: Readonly<Record<Level, Corners>> = {
   1: { payday: 0, rentcar: 8, gamble: 16, elevator: 24 },
-  2: { payday: 0, rentcar: 24, gamble: 16, elevator: 8 },
+  2: { payday: 0, rentcar: 8, gamble: 16, elevator: 24 },
   3: { payday: 0, rentcar: 6, gamble: 12, elevator: 18 },
 };
 
