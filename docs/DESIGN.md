@@ -1042,7 +1042,7 @@ kinds, 2 utilities), `BOARDS` (the three tracks: level 1 has 32 spaces, level 2 
 `CORNERS`, `PAY_DAY` ($300 / $250 / $200 per level), `DEED_SPACE` (where each deed sits), `VARIANT_RULES`,
 30 `TRAVEL_CARDS` (each with a list of destinations), 20 `STOCK_CARDS`, `LOTTERY_SEED` (500),
 `SHOPPING_COST` (100), `UNMORTGAGE_FEE` (50). Corner indices: level 1 Pay Day 0, Rent a Car 8,
-Lottery 16, Elevator 24; level 2 Pay Day 0, Elevator 8, Atlantic City 16, Rent a Car 24; level 3 Pay Day 0,
+Lottery 16, Elevator 24; level 2 Pay Day 0, Rent a Car 8, Atlantic City 16, Elevator 24; level 3 Pay Day 0,
 Rent a Car 6, Las Vegas 12, Elevator 18.
 
 ### Rules (authoritative: `src/game.ts` and `rules.ts`)
