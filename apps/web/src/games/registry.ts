@@ -2,10 +2,12 @@
 import { GAME_META } from "@bgo/some-up-ship-engine/src/meta";
 import { GAME_META as ART_META } from "@bgo/art-engine/src/meta";
 import { GAME_META as SKY_META } from "@bgo/skyline-engine/src/meta";
+import { GAME_META as TT_META } from "@bgo/three-tiers-engine/src/meta";
 import { GAME_META as LL_META } from "@bgo/life-lanes-engine/src/meta";
 import type { GameEntry } from "../hub/types";
 import { Thumb as ArtThumb } from "./art/Thumb";
 import { Thumb as SkylineThumb } from "./skyline/Thumb";
+import { Thumb as ThreeTiersThumb } from "./three-tiers/Thumb";
 import { Thumb as LifeLanesThumb } from "./life-lanes/Thumb";
 import { Thumb as SomeUpShipThumb } from "./some-up-ship/Thumb";
 
@@ -50,6 +52,16 @@ export const GAMES: GameEntry[] = [
     Thumb: LifeLanesThumb,
     statsKey: LL_META.id,
     load: () => import("./life-lanes"),
+  },
+  {
+    id: TT_META.id,
+    name: TT_META.name,
+    tagline: TT_META.tagline,
+    players: `${TT_META.minPlayers}–${TT_META.maxPlayers} players`,
+    route: `#/${TT_META.id}`,
+    Thumb: ThreeTiersThumb,
+    statsKey: TT_META.id,
+    load: () => import("./three-tiers"),
   },
 ];
 
