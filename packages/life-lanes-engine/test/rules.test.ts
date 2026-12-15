@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  CAREERS, EARN, HOUSES, SPACE_R, LEARN, LIFE_CARDS, LIVE, LOTTERY_GROWTH, LOTTERY_START_POT, LOVE, RATE_MAX, RATE_MIN, SPACES, START_SPACES, applyAction,
+  CAREERS, EARN, HOUSES, SPACE_R, LEARN, LIFE_CARDS, LIVE, LOTTERY_GROWTH, LOTTERY_PRIZE_MAX, LOTTERY_PRIZE_MIN, LOVE, RATE_MAX, RATE_MIN, SPACES, START_SPACES, applyAction,
   carValue, createGame, defaultAction, isLegal, legalActions, lifePerTurn, moneyToLife, salaryPaid, viewFor, type GameState,
 } from "../src";
-import { act, chanceOf, checkInvariants, fresh, landOn, lottoOf, ready, ring, rngWhere, setup, sp, spin } from "./helpers";
+import { act, chanceOf, checkInvariants, fresh, landOn, lottoOf, ready, ring, rngWhere, setup, sp, spin, spinOf } from "./helpers";
 
 const types = (s: { log: { type: string }[] }) => s.log.map((e) => e.type);
 const lastOf = <T extends string>(s: GameState, type: T) => [...s.log].reverse().find((e) => e.type === type) as Extract<GameState["log"][number], { type: T }> | undefined;
@@ -377,11 +377,14 @@ describe("spaces", () => {
     const s3 = act(setup(s2, (c) => { c.rngState = rngWhere((d) => lottoOf(d()) === 1 && lottoOf(d()) === 3 && lottoOf(d()) === 9); }), o2, { type: "pick", numbers: [3 + 1] });
     const spins = s3.log.filter((e) => e.type === "lotterySpin") as { value: number; winner: number | null; pot: number }[];
     expect(spins.map((x) => x.value)).toEqual([1, 3, 9]);
-    const prize = LOTTERY_START_POT + 2 * LOTTERY_GROWTH;
-    expect(spins.map((x) => x.pot)).toEqual([LOTTERY_START_POT + LOTTERY_GROWTH, prize, prize]);
+    const start = lastOf(s0, "lotteryStart")!.pot;
+    expect(s0.lotteryPot).toBe(start);
+    const prize = start + 2 * LOTTERY_GROWTH;
+    expect(spins.map((x) => x.pot)).toEqual([start + LOTTERY_GROWTH, prize, prize]);
     expect(lastOf(s3, "lotteryWin")).toMatchObject({ seat: o1, pot: prize });
     expect(s3.log.some((e) => e.type === "cash" && e.seat === o1 && e.why === "lottery" && e.amount === prize)).toBe(true);
-    expect(s3.lotteryPot).toBe(LOTTERY_START_POT);
+    expect(s3.lotteryPot).toBe(0);
+    expect(s3.lottery).toBeNull();
     expect(defaultAction(s1, o1)).toEqual({ type: "pick", numbers: [1] });
   });
   it("the prize does not grow between years", () => {
@@ -389,7 +392,19 @@ describe("spaces", () => {
     s = act(s, s.turn, { type: "jump", start: LOVE });
     s = act(s, s.turn, { type: "jump", start: LOVE });
     expect(s.year).toBe(2);
-    expect(s.lotteryPot).toBe(LOTTERY_START_POT);
+    expect(s.lotteryPot).toBe(0);
+  });
+  it("each draw starts at a random prize in whole thousands, shown before anyone picks", () => {
+    for (const k of [0, 57, 115]) {
+      const s0 = ready(2, 1, (c) => { c.players[c.turn].pos = sp(LIVE, 7); });
+      const r = rngWhere((d) => spinOf(d()) === 1 && Math.floor(d() * 116) === k);
+      const s = act(setup(s0, (c) => { c.rngState = r; }), s0.turn, { type: "spin" });
+      const start = lastOf(s, "lotteryStart")!.pot;
+      expect(start).toBe(LOTTERY_PRIZE_MIN + 1_000 * k);
+      expect(start).toBeLessThanOrEqual(LOTTERY_PRIZE_MAX);
+      expect(s.pending).toMatchObject({ kind: "lottery", need: 3 });
+      expect(viewFor(s, s.pending!.seat).lotteryPot).toBe(start);
+    }
   });
 });
 

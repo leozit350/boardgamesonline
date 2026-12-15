@@ -1,6 +1,6 @@
 import {
   ANNIVERSARY_LIFE, BABY_GIFT, CARS, CHILD_SALARY_CUT, DEBT_INTEREST, DEGREE_LIFE, HOUSE_GROWTH, HOUSES, INVEST_MAX, INVEST_MIN,
-  LIFE_MARRIED, LIFE_PER_CHILD, LIFE_PER_HOUSE, LOTTERY_GROWTH, LOTTERY_LANDER_PICKS, LOTTERY_MAX, LOTTERY_START_POT, MAX_BABIES, PHD_LIFE, SPIN_MAX,
+  LIFE_MARRIED, LIFE_PER_CHILD, LIFE_PER_HOUSE, LOTTERY_GROWTH, LOTTERY_LANDER_PICKS, LOTTERY_MAX, LOTTERY_PRIZE_MAX, LOTTERY_PRIZE_MIN, MAX_BABIES, PHD_LIFE, SPIN_MAX,
   SPIN_MIN, TRAVEL_COST, WEDDING_LIFE,
 } from "@bgo/life-lanes-engine";
 import { money, pts } from "./fmt";
@@ -34,7 +34,7 @@ export function HowTo() {
         <li><b>Pay Travel Expenses</b> ({money(TRAVEL_COST)}), <b>Good Times</b> and <b>Awesome Adventure</b> (+LIFE).</li>
         <li><b>Get Married</b>: +{pts(WEDDING_LIFE)} LIFE (an anniversary later: +{pts(ANNIVERSARY_LIFE)}). <b>Try for a Baby</b> and the baby spaces add children (up to {MAX_BABIES}): each new child brings {money(BABY_GIFT)} from each other player and +{pts(LIFE_PER_CHILD)} LIFE. Each child cuts your salary by {pct(CHILD_SALARY_CUT)} (at most 40%).</li>
         <li><b>House</b>: buy the {HOUSES.map((h) => `${h.name} (${money(h.price)})`).join(", ")}; houses gain {pct(HOUSE_GROWTH)} a year. <b>Car</b>: buy a car (it loses value). Or sell, or pass and take a LIFE card.</li>
-        <li><b>Lottery</b>: you pick {LOTTERY_LANDER_PICKS} numbers from 1–{LOTTERY_MAX}, everyone else picks one, and the wheel spins until a picked number comes up. The prize starts at {money(LOTTERY_START_POT)} and grows {money(LOTTERY_GROWTH)} with every spin that nobody wins.</li>
+        <li><b>Lottery</b>: you pick {LOTTERY_LANDER_PICKS} numbers from 1–{LOTTERY_MAX}, everyone else picks one, and the wheel spins until a picked number comes up. The Life Pad first settles on a random prize ({money(LOTTERY_PRIZE_MIN)} to {money(LOTTERY_PRIZE_MAX)}), which grows {money(LOTTERY_GROWTH)} with every spin that nobody wins.</li>
         <li><b>LIFE card</b> (every other space): one event for the section you are in. Some ask you to choose another player who has already had a turn; if nobody can be chosen, you draw another card.</li>
       </ul>
       <h3>The end</h3>

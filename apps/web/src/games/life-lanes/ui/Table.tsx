@@ -187,7 +187,7 @@ export function Table({ ctrl, onLeave, roomCode }: { ctrl: GameController; onLea
         <span class="bar-info">
           {roomCode && <span class="room-code">Room {roomCode} · </span>}Year <b>{Math.min(v.year, v.years)}</b>/{v.years}
           {turnSeat !== null && <> · <b style={{ color: SEAT_COLORS[turnSeat] }}>{names.who(turnSeat)}</b>{turnSeat === me ? "r turn" : "'s turn"}</>}
-          <span class="ll-pot"> · Lottery {short(v.lotteryPot)}</span>
+          {v.lottery && <span class="ll-pot"> · Lottery {short(v.lotteryPot)}</span>}
         </span>
         {!ctrl.connected && <span class="bar-warn">Reconnecting…</span>}
       </header>

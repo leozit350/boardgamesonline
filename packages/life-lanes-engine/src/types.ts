@@ -87,7 +87,8 @@ export interface GameState {
   move: MoveState | null;
   pending: Pending | null;
   lottery: Lottery | null;
-  /** The lottery prize: LOTTERY_START_POT, growing during a draw with every spin nobody wins. */
+  /** The prize of the running lottery (0 when none): drawn at the start (LOTTERY_PRIZE_MIN..MAX, whole
+   *  thousands), growing with every spin nobody wins. */
   lotteryPot: number;
   /** LIFE deck (card ids, top = index 0). Hidden. */
   deck: number[];

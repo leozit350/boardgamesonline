@@ -109,7 +109,7 @@ export function eventText(e: GameEvent, n: Names): string | null {
     case "invest": return `${n.who(e.seat)} ${n.v(e.seat, "stake", "stakes")} ${money(e.amount)} on ${e.what === "venture" ? "a business venture" : "an auction"} and ${e.won ? n.v(e.seat, "double", "doubles") : n.v(e.seat, "lose", "loses")} it`;
     case "asset": return `${n.who(e.seat)} ${e.bought ? "bought" : "sold"} the ${assetName(e.item)} for ${money(e.price)}`;
     case "declined": return e.kind === "career" ? `${n.who(e.seat)} ${n.v(e.seat, "keep", "keeps")} the same career` : `${n.who(e.seat)} ${n.v(e.seat, "pass", "passes")} and ${n.v(e.seat, "draw", "draws")} a LIFE card`;
-    case "lotteryStart": return `Lottery! The pot is ${money(e.pot)}`;
+    case "lotteryStart": return `Lottery! The prize is ${money(e.pot)}`;
     case "lotteryPick": return `${n.who(e.seat)} ${n.v(e.seat, "pick", "picks")} ${e.numbers.join(", ")}`;
     case "lotterySpin": return `Lottery spin: ${e.value}${e.winner === null ? ` (no winner: the pot grows to ${money(e.pot)})` : ` (${n.pos(e.winner)} number)`}`;
     case "lotteryWin": return `${n.who(e.seat)} ${n.v(e.seat, "win", "wins")} the lottery: ${money(e.pot)}!`;

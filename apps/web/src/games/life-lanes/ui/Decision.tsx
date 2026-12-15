@@ -112,8 +112,8 @@ function Lottery({ v, p, send, names }: { v: PlayerView; p: Extract<Pending, { k
   const owner = (x: number) => v.lottery?.picks.findIndex((ns) => ns.includes(x)) ?? -1;
   return (
     <div class="ll-decision" data-testid="lottery">
-      <p class="dc-title">Lottery · pot {money(v.lotteryPot)}</p>
-      <p class="dc-text">Pick {p.need === 1 ? "a number" : `${p.need} numbers`}. The wheel spins until one of the picked numbers comes up; its owner takes the pot.</p>
+      <p class="dc-title">Lottery · prize {money(v.lotteryPot)}</p>
+      <p class="dc-text">Pick {p.need === 1 ? "a number" : `${p.need} numbers`}. The wheel spins until one of the picked numbers comes up; its owner takes the prize.</p>
       <div class="ll-lotto">
         {Array.from({ length: LOTTERY_MAX }, (_, i) => i + 1).map((x) => {
           const o = owner(x);

@@ -921,7 +921,9 @@ special-space counts, the ring, the forks and the minimum spacing of the drawn s
   ($200k / $500k / $1M, max one of each) and Car ($10k / $50k, max one of each): buy, sell at the
   current value, or decline for a LIFE card. Lottery: the lander picks 3 numbers of 1..10, every
   other player 1 (no sharing), the wheel spins until a picked number comes up (there is always a
-  winner); the prize starts at $50,000 every draw and grows $25,000 with every spin nobody wins.
+  winner); the Life Pad first settles on a random prize (a whole number of thousands, uniform in
+  $25,000..$140,000, from the game RNG, shown before anyone picks), which grows $25,000 with every
+  spin nobody wins.
 - LIFE card effects (`Effect` in `data.ts`): cash, LIFE (either sign), +1 promotion, move the salary
   back one step, lose one year's salary, go to a section's START (the move ends), every other
   player gains/pays, every player gains LIFE, cash per child, adopt twins, restart in a new career,
@@ -986,8 +988,10 @@ Still assumed (marked `PLACEHOLDER` in `data.ts` where it is a number):
 
 - **Spin range 1..10** (the pad has keys 1..10).
 - **CHANCE faces 0, 1, 2 equally likely.**
-- **Lottery prize** $50,000 at the start of a draw, +$25,000 per spin nobody wins (pending a test of
-  the electronic pad).
+- **Lottery prize growth** +$25,000 per spin nobody wins (`LOTTERY_GROWTH`). The random starting
+  prize is confirmed from a film of the pod (settled on 119k, 65k, 103k, ~87k; rolling values
+  27k..137k); the range $25,000..$140,000 (`LOTTERY_PRIZE_MIN` / `LOTTERY_PRIZE_MAX`) and its
+  uniform distribution are our reading of it.
 - **Baby gift** $500 per baby: confirmed; the one-time 350 LIFE also applies to adopted twins (a
   LIFE card), which get no gifts.
 - **Secret rate** a whole number of dollars, uniform in $80..$120.

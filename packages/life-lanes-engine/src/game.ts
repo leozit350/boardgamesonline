@@ -7,7 +7,7 @@ import { clone } from "./clone";
 import { makeRng, shuffle } from "./rng";
 import {
   ANNIVERSARY_GIFT, ANNIVERSARY_LIFE, BABY_GIFT, CAREERS, CARS, CHANCE_FACES, DEGREE_LIFE, HOUSES, INVEST_MAX,
-  INVEST_MIN, INVEST_STEP, LIFE_CARDS, LOTTERY_GROWTH, LOTTERY_LANDER_PICKS, LOTTERY_MAX, LOTTERY_OTHER_PICKS, LOTTERY_START_POT, MAX_BABIES,
+  INVEST_MIN, INVEST_STEP, LIFE_CARDS, LOTTERY_GROWTH, LOTTERY_LANDER_PICKS, LOTTERY_MAX, LOTTERY_OTHER_PICKS, LOTTERY_PRIZE_MAX, LOTTERY_PRIZE_MIN, MAX_BABIES,
   MAX_BABIES_PER_YEAR, PHD_LIFE, RATE_MAX, RATE_MIN, SECTIONS, SPACES, SPIN_MAX, SPIN_MIN, START_SPACES, TRAVEL_COST, WEDDING_GIFT,
   WEDDING_LIFE, type Effect, type SpaceDef,
 } from "./data";
@@ -109,7 +109,7 @@ export function createGame(config: GameConfig): ApplyResult {
     move: null,
     pending: null,
     lottery: null,
-    lotteryPot: LOTTERY_START_POT,
+    lotteryPot: 0,
     deck,
     discard: [],
     rate,
@@ -321,6 +321,8 @@ function resolveSpace(c: Ctx, seat: number, sp: SpaceDef, passing: boolean): voi
       s.pending = { kind: "shop", seat, what: sp.kind };
       return;
     case "lottery":
+      // The pod settles on a random prize in whole thousands before anyone picks.
+      s.lotteryPot = LOTTERY_PRIZE_MIN + 1_000 * Math.floor(rand(c) * ((LOTTERY_PRIZE_MAX - LOTTERY_PRIZE_MIN) / 1_000 + 1));
       emit(c, { type: "lotteryStart", seat, pot: s.lotteryPot });
       s.lottery = { lander: seat, picks: s.players.map(() => []), queue: others(s, seat) };
       s.pending = { kind: "lottery", seat, need: LOTTERY_LANDER_PICKS, taken: [] };
@@ -624,7 +626,7 @@ function runLottery(c: Ctx): void {
   const pot = s.lotteryPot;
   emit(c, { type: "lotteryWin", seat: winner, pot });
   addCash(c, winner, pot, "lottery");
-  s.lotteryPot = LOTTERY_START_POT;
+  s.lotteryPot = 0;
   s.lottery = null;
 }
 

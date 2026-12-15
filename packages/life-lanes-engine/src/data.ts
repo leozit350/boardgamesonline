@@ -5,7 +5,7 @@
 // number the published rules leave unknown. The engine (game.ts) only reads these exports, so this
 // file can be replaced wholesale as long as the exported names and shapes stay the same.
 //
-//   1. PLACEHOLDER NUMBERS     spin range, lottery prize amounts
+//   1. PLACEHOLDER NUMBERS     spin range, lottery prize growth
 //   2. CAREERS                 24 careers x 7 salary steps (salaries and d/P/c requirements verified against
 //                              photos of the career cards; career and job titles are our own words)
 //   3. BOARD                   the ring of STARTs and the four section tracks, space by space (verified against
@@ -22,8 +22,10 @@ export const SPIN_MIN = 1;
 export const SPIN_MAX = 10;
 /** CHANCE is a spin of 0, 1 or 2 (confirmed by the rulebook); each assumed equally likely. Lists the faces. */
 export const CHANCE_FACES = [0, 1, 2] as const;
-/** PLACEHOLDER: the lottery prize at the start of every draw. */
-export const LOTTERY_START_POT = 50_000;
+/** The lottery prize at the start of every draw: a random multiple of $1,000 in this range (the pod
+ *  rolls through amounts and settles on one; range read from a film of the pod). */
+export const LOTTERY_PRIZE_MIN = 25_000;
+export const LOTTERY_PRIZE_MAX = 140_000;
 /** PLACEHOLDER: the prize grows by this much after every spin of a draw that nobody wins. */
 export const LOTTERY_GROWTH = 25_000;
 /** Lottery numbers are picked from 1..LOTTERY_MAX. */
