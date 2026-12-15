@@ -62,12 +62,27 @@ rooms with drop-in bots, quick play, private rooms, and solo games against bots 
 Unofficial recreation of the rules of The Game of Life: Twists & Turns (Hasbro, 2007). Not
 affiliated with or endorsed by Hasbro. All names, card texts, job titles and art are original.
 
+### Three Tiers
+
+A property-trading game for 2 to 8 players on three stacked boards. Three square tracks are drawn
+one inside the other (street level outside, top level inside); the Elevator corners line up on one
+diagonal and you must change level whenever you land on one. Buy cities, transport companies and
+utilities, build gas stations, malls and skyscrapers on whole cities, gamble in Atlantic City and Las
+Vegas, play the lottery, draw Travel and Stock Market cards and trade with other players. Three
+variants: Deluxe (3 levels), Standard (2 levels) and Short (1 level). Last player standing wins, or
+the best net worth after a chosen number of rounds. Online rooms with drop-in bots, quick play,
+private rooms, and solo games against bots in the browser.
+
+Unofficial recreation of the rules of Triopoly (Reveal Entertainment, 1996-1998). Not affiliated with
+or endorsed by Reveal Entertainment. Names, card texts, the board and every graphic are original.
+
 ## Repository layout
 
 ```
 packages/some-up-ship-engine   Some Up Ship: rules, bots, mini-games and protocol types (pure TypeScript)
 packages/art-engine            Art: rules, bots and protocol types (pure TypeScript)
 packages/skyline-engine        Skyline: board data, rules, bots and protocol types (pure TypeScript)
+packages/three-tiers-engine     Three Tiers: board data, rules, bots and protocol types (pure TypeScript)
 packages/life-lanes-engine     Life Lanes: rules, bots, protocol types; all board/card/career data in src/data.ts
 apps/worker                    Cloudflare Worker + Durable Objects (one room and one lobby class per game)
 apps/web                       Vite + Preact hub and game clients
@@ -84,6 +99,7 @@ npm run smoke      # Some Up Ship worker smoke test (needs a running worker)
 npm run smoke:art  # Art worker smoke test (BASE=<url> to target another server)
 npm run smoke:skyline  # Skyline worker smoke test (BASE=<url>)
 npm run smoke:life-lanes  # Life Lanes worker smoke test (BASE=<url>)
+npm run smoke:three-tiers  # Three Tiers worker smoke test (BASE=<url>)
 ```
 
 See `docs/DESIGN.md` for the full design.

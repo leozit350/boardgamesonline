@@ -25,6 +25,11 @@ The fourth game is **Life Lanes** (id `life-lanes`, package `@bgo/life-lanes-eng
 recreation of the rules of a 2007 life-themed spin-and-move game; its original title appears only
 in `GAME_META.credit` (game footer) and the README credit. See the "Life Lanes" section at the end.
 
+The fifth game is **Three Tiers** (id `three-tiers`, package `@bgo/three-tiers-engine`), an unofficial
+recreation of the rules of a 1990s three-level property board game; its original title appears only
+in `GAME_META.credit` (Home and How to play footer) and the README credit. See the "Three Tiers"
+section at the end of this document.
+
 Status: **phase 1** (this document, root scaffolding, the engine with tests) and **phase 2** (the
 worker) are done. **Phase 3** (web) is specified in the last sections and is built from
 this document.
@@ -53,9 +58,10 @@ packages/some-up-ship-engine   @bgo/some-up-ship-engine: pure TypeScript rules, 
   test/                          vitest (120 s timeout; vitest.config.mjs)
 packages/art-engine            @bgo/art-engine: Art rules, bots, protocol types (see "Art" below)
 packages/skyline-engine        @bgo/skyline-engine: Skyline board data, rules, bots, protocol types (see "Skyline" below)
+packages/three-tiers-engine    @bgo/three-tiers-engine: Three Tiers (see "Three Tiers" below)
 apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...;
-                               SkylineRoom, SkylineLobby, /api/skyline/...; /api/stats
-apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/, games/skyline/
+                               SkylineRoom, SkylineLobby, /api/skyline/...; TiersRoom, TiersLobby, /api/three-tiers/...; /api/stats
+apps/web                       Vite + Preact: hub, games/registry.ts, games/some-up-ship/, games/art/, games/skyline/, games/three-tiers/
 
 packages/life-lanes-engine     @bgo/life-lanes-engine: Life Lanes (see "Life Lanes" below)
 apps/worker                    Cloudflare Worker: SusRoom, SusLobby, /api/some-up-ship/...; ArtRoom, ArtLobby, /api/art/...; LifeRoom, LifeLobby, /api/life-lanes/...; /api/stats
@@ -518,7 +524,7 @@ check). Events (`GameEvent`) explain each change for animation and the action lo
   (`SusLobby`), `src/some-up-ship/parse.ts` (strict action parser).
 - Durable Objects: **`SusRoom`** (one per room code, `idFromName(code)`) and **`SusLobby`** (single
   instance, `idFromName("lobby")`), bindings `SUS_ROOM` / `SUS_LOBBY`, migration tag `v1`
-  (`new_sqlite_classes`). Art's `ArtRoom` / `ArtLobby` use migration `v2`, Skyline's `SkylineRoom` / `SkylineLobby` `v3`; the next game takes `v4`.
+  (`new_sqlite_classes`). Art's `ArtRoom` / `ArtLobby` use migration `v2`, Skyline's `SkylineRoom` / `SkylineLobby` `v3`; Three Tiers' `TiersRoom` / `TiersLobby` use `v5` (`v4` is Life Lanes); the next game takes `v6`.
 - Routes (CORS from `ALLOWED_ORIGINS`, comma-separated, `*` allowed; WebSocket upgrades from other
   origins get 403):
   - `GET /` health text.
@@ -1021,3 +1027,95 @@ Still assumed (marked `PLACEHOLDER` in `data.ts` where it is a number):
 - Marriage and baby gifts, anniversary and house / car prices come from the brief's rules digest;
   house and car names are ours.
 - Quick play: 4 seats, 8 years. Decision timeout 40 s; then the default action is applied.
+
+## Three Tiers
+
+Property game for 2 to 8 players (id `three-tiers`, engine `packages/three-tiers-engine`, worker
+`apps/worker/src/three-tiers/`, web `apps/web/src/games/three-tiers/`). Unofficial recreation of the
+rules of Triopoly (Reveal Entertainment); the original name appears only in `GAME_META.credit` and the
+README credit. Names, card texts and art are original.
+
+### Board data (`packages/three-tiers-engine/src/data.ts`)
+
+All data is in this file: 58 `DEEDS` (44 cities in 15 colour groups, 12 transport companies in three
+kinds, 2 utilities), `BOARDS` (the three tracks: level 1 has 32 spaces, level 2 32, level 3 24),
+`CORNERS`, `PAY_DAY` ($300 / $250 / $200 per level), `DEED_SPACE` (where each deed sits), `VARIANT_RULES`,
+30 `TRAVEL_CARDS` (each with a list of destinations), 20 `STOCK_CARDS`, `LOTTERY_SEED` (500),
+`SHOPPING_COST` (100), `UNMORTGAGE_FEE` (50). Corner indices: level 1 Pay Day 0, Rent a Car 8,
+Lottery 16, Elevator 24; level 2 Pay Day 0, Elevator 8, Atlantic City 16, Rent a Car 24; level 3 Pay Day 0,
+Rent a Car 6, Las Vegas 12, Elevator 18.
+
+### Rules (authoritative: `src/game.ts` and `rules.ts`)
+
+- Variants: Deluxe (3 levels, $3,500, supply 16 gas / 22 malls / 22 skyscrapers), Standard (levels 1
+  and 2, $3,000, level-3 deeds and Travel destinations removed, supply 14 / 18 / 18), Short (level 1
+  only, $1,500, no Travel cards so Travel means roll again, the Elevator sends you to the Rental Car
+  line, supply 8 / 12 / 12, no doubled rent on a full city). Quick play and public rooms use Deluxe for
+  4 or more players, otherwise Standard (`quickplayVariant`).
+- Turn: build, sell, mortgage, unmortgage and offer trades only before the first roll of the turn (or
+  while raising funds). Roll, move clockwise, resolve the space; doubles roll again without limit.
+  Pay Day is automatic (not for Travel-card jumps). Rent is collected automatically.
+- Buying: land on an unowned deed and `buy` or `decline`; no auctions, a declined deed stays with the bank.
+- Rent: unbuilt = base rent, doubled for a full city; then per building level; transport by number
+  owned of that kind; utilities 10x (20x with both) a roll.
+- Building (levels 0..5: none, gas, 1 mall, 2 malls, 1 skyscraper, 2 skyscrapers): gas needs only the
+  property; malls and skyscrapers need a full city; a mall replaces the gas station and a skyscraper
+  replaces malls with no refund; skipping ahead pays for the missing malls plus the skyscraper. Supply
+  is limited. Selling gives half the price of the top building.
+- Elevator: you must change level. Rent a Car on levels 2 and 3 sends you to the level-1 line: leave with
+  doubles, otherwise miss two turns and move on the third; the level-1 corner is just a pass-through.
+- Lottery: the fund starts at $500; card and fee losses feed it; a winner takes it and the bank reseeds $500.
+- Casinos: Las Vegas (level 3) and Atlantic City (level 2): 1 to 3 rolls at 10x or 100x the dice, even
+  wins and odd loses; the net is settled when you stop; losses go to the bank.
+- Debt: sell buildings at half price, then mortgage (mortgage = deed value, lifting it = value + $50);
+  still short means bankruptcy: assets go to the creditor player, or return to the market for the bank.
+- End: last player standing, or after the room's rounds (`ROUND_OPTIONS` 0 / 20 / 40 / 60; 0 = no
+  limit) the best net worth (cash + property prices + building costs paid); `MAX_TURNS` is a safety valve.
+- Trades: the player on the clock (before rolling, or while raising funds) may propose up to 3 per
+  turn: deeds and cash both ways. The other side has 60 seconds (`timeUp` from the HOST seat closes it).
+  Buildings stay; mortgaged deeds stay mortgaged.
+
+### Engine API (`packages/three-tiers-engine/src/index.ts`)
+
+Same shape as Skyline: `createGame({ numPlayers, seed, variant, rounds })` -> `{ state, events }`;
+`applyAction(state, seat, action, now)`; `RuleError`; `toAct`, `timedEndsAt`, `defaultAction`,
+`legalActions`, `viewFor` (hides decks and RNG), `chooseBotAction(view, level, rng)`, `botDelayMs`,
+`ANIM_MS`, and rule queries (`rentValue`, `buildPlan`, `sellStep`, `worth`, `liquidation` ...).
+Actions: `roll`, `buy`, `decline`, `elevator`, `go` (Travel / transport pick), `gamble`, `stop`,
+`foreclose`, `skip`, `build`, `sell`, `mortgage`, `unmortgage`, `propose`, `accept`, `reject`,
+`cancel`, `timeUp`. Pending kinds: roll, buy, elevator, pick, gamble, foreclose, raise, deal. Tests:
+`test/rules.test.ts` (rules, cards, geometry, money conservation) and `test/sim.test.ts` (whole bot
+games with invariants).
+
+### Worker (`TiersRoom`, `TiersLobby`, migration `v5`)
+
+Routes `/api/three-tiers/quickplay`, `/lobby`, `/rooms` (`numPlayers` 2..8, `botLevel`, `variant`,
+`rounds`), `/rooms/:code`, `/rooms/:code/ws`; `"three-tiers"` in `/api/stats`. Bindings
+`TIERS_ROOM` / `TIERS_LOBBY`. Same seats, hosts, reclaim, rematch and alarm timers as Skyline (`clock`
+for the trade offer, `bot`, `turn`, `takeover`, `autostart`, `resv`, `idle`; 50 ms slack). The host
+sets variant, rounds, players and bot level in the lobby. Smoke test:
+`apps/worker/scripts/smoke-three-tiers.mjs` (`npm run smoke:three-tiers`, `BASE=<url>`).
+
+### Web (`apps/web/src/games/three-tiers/`)
+
+Routes `#/three-tiers`, `#/three-tiers/room/CODE`,
+`#/three-tiers/solo?n=2..8&variant=deluxe|standard|short&rounds=0|20|40|60&levels=...`. CSS is scoped
+`.tt` / `tt-`; debug hook `window.__tt` (`animScale`, `act`, `load`, `autopilot`). The board is one SVG
+of three concentric inset squares (level 1 outside); every track is rotated so its Elevator corner is
+bottom-left, which puts the three Elevators on one diagonal drawn as a dashed shaft. Tokens are
+numbered seat-colour discs drawn on the level they stand on; city bands, owner dots, hatch for
+mortgaged deeds and gas / mall / skyscraper icons are on the cells.
+
+### Three Tiers: assumptions
+
+- The level-2 transcription lists the corners as Pay Day, Elevator, Atlantic City, Rent a Car in the
+  direction of play; we follow that order and only the Elevator corners line up, other level-2 corners
+  do not sit above matching corners (possible direction ambiguity in the source).
+- Powell Street's skyscraper cost is kept at $200 as transcribed (marked uncertain in the source);
+  the utilities' mortgage is $100.
+- The roller-coaster Stock Market card is a single roll. Card and fee losses go to the lottery fund.
+- Owner-initiated auctions (the original lets a player put a property up for auction) are not
+  implemented: there are no auctions at all. Bots never propose trades; they only answer them.
+- Transferred mortgaged deeds stay mortgaged (the new owner lifts them for value + $50).
+- Quick play: 4 seats, 40 rounds; Deluxe for 4 or more players, else Standard.
+- Decision timeouts: roll 60 s, other decisions 45 s, trade offers 60 s.
