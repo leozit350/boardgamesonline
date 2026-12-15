@@ -58,12 +58,10 @@ export function landOn(s: GameState, target: number, chances: number[] = [], pat
   return r.pending?.kind === "route" ? act(r, r.pending.seat, { type: "route", to: target }) : r;
 }
 
-/** Global id of the `i`-th space of `section`'s main loop. */
-export const sp = (section: number, i: number) => SPACES.find((x) => x.section === section && x.lane === "main" && x.index === i)!.id;
-/** Global id of the `i`-th space of `section`'s side loop. */
-export const side = (section: number, i: number) => SPACES.find((x) => x.section === section && x.lane === "side" && x.index === i)!.id;
-/** First space of `kind` in `section`. */
-export const find = (section: number, kind: string) => SPACES.find((x) => x.section === section && x.kind === kind && SPACES.some((y) => y.next.length === 1 && y.next[0] === x.id))!.id;
+/** Global id of track space `i` of `section` (build order of data.ts: segments in listed order, a junction after the segment that first reaches it). */
+export const sp = (section: number, i: number) => SPACES.find((x) => x.section === section && (x.lane === "main" || x.lane === "side") && x.index === i)!.id;
+/** Global id of ring space `i` after `section`'s START. */
+export const ring = (section: number, i: number) => SPACES.find((x) => x.section === section && x.lane === "ring" && x.index === i)!.id;
 
 export function checkInvariants(s: GameState): void {
   for (const p of s.players) {

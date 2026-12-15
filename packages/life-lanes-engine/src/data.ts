@@ -1,14 +1,15 @@
 // =====================================================================================================
-// LIFE LANES GAME DATA: the one file to edit when the real board, cards and numbers are known.
+// LIFE LANES GAME DATA: everything printed on the board, the cards and the career table.
 //
 // Everything that is printed on the board, the cards or the career table lives here, plus every
 // number the published rules leave unknown. The engine (game.ts) only reads these exports, so this
 // file can be replaced wholesale as long as the exported names and shapes stay the same.
 //
-//   1. PLACEHOLDER NUMBERS     spin range, PAY / +LIFE amounts, lottery pot, CHANCE odds ...
-//   2. CAREERS                 24 careers x 7 salary steps (salary numbers and d/P/c pattern are factual;
-//                              career and job titles are our own words)
-//   3. BOARD                   a central ring of STARTs, one main loop and one side loop per section, drawing coordinates
+//   1. PLACEHOLDER NUMBERS     spin range, lottery prize amounts
+//   2. CAREERS                 24 careers x 7 salary steps (salaries and d/P/c requirements verified against
+//                              photos of the career cards; career and job titles are our own words)
+//   3. BOARD                   the ring of STARTs and the four section tracks, space by space (verified against
+//                              photos of the board), plus our own drawing coordinates
 //   4. LIFE CARDS              84 cards, one event per section (effects follow the published cards, text is our own)
 //
 // Items marked PLACEHOLDER are our own guesses and are listed in docs/DESIGN.md ("Life Lanes").
@@ -19,21 +20,18 @@
 /** PLACEHOLDER: the spin range (inclusive). The real range is unknown; 1-10 assumed. */
 export const SPIN_MIN = 1;
 export const SPIN_MAX = 10;
-/** PLACEHOLDER: CHANCE is a spin of 0, 1 or 2; each assumed equally likely. Lists the faces. */
+/** CHANCE is a spin of 0, 1 or 2 (confirmed by the rulebook); each assumed equally likely. Lists the faces. */
 export const CHANCE_FACES = [0, 1, 2] as const;
-/** PLACEHOLDER: lottery pot at the start and after every win. */
+/** PLACEHOLDER: the lottery prize at the start of every draw. */
 export const LOTTERY_START_POT = 50_000;
-/** PLACEHOLDER: the pot grows by this much at the end of every year in which nobody won it. */
+/** PLACEHOLDER: the prize grows by this much after every spin of a draw that nobody wins. */
 export const LOTTERY_GROWTH = 25_000;
 /** Lottery numbers are picked from 1..LOTTERY_MAX. */
 export const LOTTERY_MAX = 10;
 /** Numbers the lander picks; every other player picks LOTTERY_OTHER_PICKS. */
 export const LOTTERY_LANDER_PICKS = 3;
 export const LOTTERY_OTHER_PICKS = 1;
-/** Rulebook tips say a degree costs $20k and a Ph.D $10k. The board prints those amounts on the
- *  Pay Tuition spaces in front of them, so the degree / Ph.D spaces themselves cost nothing extra. */
-export const DEGREE_COST = 0;
-export const PHD_COST = 0;
+/** Earn a Degree / Earn a Ph.D LIFE points. The cost is on the Pay Tuition spaces ($20k / $10k), always paid. */
 export const DEGREE_LIFE = 2_000;
 export const PHD_LIFE = 3_000;
 /** Pay Travel Expenses. */
@@ -47,13 +45,11 @@ export const WEDDING_GIFT = 1_000;
 export const ANNIVERSARY_GIFT = 500;
 export const WEDDING_LIFE = 3_000;
 export const ANNIVERSARY_LIFE = 3_000;
-/** PLACEHOLDER: each other player pays this per new baby. */
+/** Each other player pays this per new baby. */
 export const BABY_GIFT = 500;
 export const MAX_BABIES_PER_YEAR = 2;
 export const MAX_BABIES = 9;
-/** First turn: the pad adds this once. */
-export const FIRST_TURN_BONUS = 5_000;
-/** The secret money-to-LIFE rate is a whole number of dollars per LIFE point in this range. */
+/** The secret money-to-LIFE rate is a whole number of dollars per LIFE point in this range (rulebook: $80..$120, $100 on average). */
 export const RATE_MIN = 80;
 export const RATE_MAX = 120;
 
@@ -95,7 +91,7 @@ function career(id: number, name: string, titles: string, salaries: string): Car
   };
 }
 
-/** The 24 careers. Salary numbers and the d/P/c pattern follow the published table; names are ours. */
+/** The 24 careers. Salaries and d/P/c requirements are verified against photos of the published career cards; names are ours. */
 export const CAREERS: Career[] = [
   career(0, "Stage & Screen", "Extra|Understudy|Supporting Player|Lead Player|Headliner|Box-Office Draw|Screen Legend", "5k, 18k, 35k, 80k, 500k c, 1M c, 2M c"),
   career(1, "Cartoon Studio", "Sketch Intern|In-Betweener|Storyboarder|Lead Animator|Art Director|Studio Director|Studio Founder", "5k, 18k, 40k, 85k, 250k d, 600k d, 1.3M c"),
@@ -156,48 +152,91 @@ export const KIND_COLOR: Record<SpaceKind, SpaceColor> = {
   house: "plain", car: "plain", lottery: "plain",
 };
 
-/** A space in a lane: a kind, or [kind, amount, printed name] for PAY / +LIFE spaces. */
+/** A space on a track: a kind, or [kind, amount, printed name] for PAY / +LIFE spaces. */
 type Cell = SpaceKind | [SpaceKind, number, string];
+/** Pay Tuition on the way to the degree ($20k) and to the Ph.D ($10k). */
+const PAY_DEGREE: Cell = ["pay", 20_000, "Pay Tuition"];
+const PAY_PHD: Cell = ["pay", 10_000, "Pay Tuition"];
+const GOOD_TIMES: Cell = ["lifePoints", 1_000, "Good Times"];
+const AWESOME: Cell = ["lifePoints", 5_000, "Awesome Adventure"];
+
+type Pt = [number, number];
+/**
+ * A run of spaces between two junctions of a section's track. "S" is the section's START, "E" the
+ * last ring space before the next START (where the track rejoins the ring); other names are
+ * junction spaces (plain blank spaces). The segments leaving a junction are listed in the order
+ * of its `next` (the first one is the default). `route` names the choice at a fork; `via` are
+ * drawing waypoints.
+ */
+interface Seg { from: string; to: string; cells: Cell[]; route?: string; via?: Pt[] }
+/**
+ * A section: `ring` blank ring spaces follow its START (on the way to the next START), and a
+ * track runs from the START through junctions to the last of those ring spaces. Node and
+ * waypoint coordinates are in a canonical frame (the Love It corner, top left); the other
+ * sections are the same frame turned clockwise.
+ */
+interface Track { ring: number; nodes: Record<string, Pt>; segs: Seg[] }
 
 /**
- * The board, shaped after a photo of the published board: a central ring links the four START
- * spaces (clockwise Love It -> Live It -> Learn It -> Earn It). From each START a main loop of 26
- * spaces runs out into the section and back to its START; each main loop has one side loop (fork
- * at `from`, rejoining the main loop at `to`). The special spaces and their counts per section and
- * the printed amounts come from the photo; the ORDER of spaces along each lane is APPROXIMATED
- * (PLACEHOLDER) because the exact space-by-space path was not transcribed.
+ * The board, verified against photos of the published board: the ring of STARTs and every
+ * track space by space. The number of ring spaces after each START (2 / 3 / 3 / 2) was read from
+ * a photo and is the one board detail still assumed. The drawing coordinates are our own
+ * schematic layout.
  */
-const MAIN: Record<number, Cell[]> = {
-  [EARN]: [
-    "blank", "car", "promo1", "blank", "lottery", "blank", "blank", "house", "blank", "promo2",
-    "car", "blank", "blank", "car", "blank", "blank", "lottery", "blank", "house", "blank",
-    "car", "blank", "blank", "blank", "blank", "blank",
-  ],
-  [LEARN]: [
-    "blank", "newCareer", "blank", "house", "blank", "lottery", "blank", ["pay", 20_000, "Pay Tuition"], "degree", "blank",
-    "car", "blank", "blank", "blank", "house", "blank", "blank", "blank", "blank", "blank",
-    "blank", "blank", "blank", "blank", "blank", "blank",
-  ],
-  [LIVE]: [
-    "blank", "car", ["lifePoints", 1_000, "Good Times"], "blank", "house", "travel", "blank", "lottery", "blank", "blank",
-    "car", "blank", "house", "blank", ["lifePoints", 1_000, "Awesome Adventure"], "car", "blank", "blank", "lottery", "blank",
-    "house", "car", "blank", "blank", "blank", "blank",
-  ],
-  [LOVE]: [
-    "blank", "house", "lottery", "blank", "car", "marriage", "house", "blank", "car", "tryBaby",
-    "blank", "house", "blank", "car", "blank", "lottery", "blank", "blank", "house", "car",
-    "blank", "house", "blank", "blank", "blank", "blank",
-  ],
+const TRACKS: Record<number, Track> = {
+  [EARN]: {
+    ring: 2,
+    nodes: { A: [34, 37], B: [5, 28], N: [24, 15], M: [34, 22] },
+    segs: [
+      { from: "S", to: "A", route: "Into Earn It", cells: ["blank"] },
+      { from: "A", to: "M", route: "Promotion lane", via: [[27, 30]], cells: ["car", "blank", "lottery", "promo1"] },
+      { from: "A", to: "B", route: "Venture lane", via: [[24, 40], [12, 38]], cells: ["blank", "house", "blank", "lottery", "blank", "venture", "car"] },
+      { from: "B", to: "N", route: "Short cut", cells: ["venture", "blank"] },
+      { from: "B", to: "N", route: "Big venture lane", via: [[3, 15], [16, 10]], cells: ["venture", "house", "venture", "blank", "venture", "venture", "car", "venture"] },
+      { from: "N", to: "M", cells: ["car", "promo2"] },
+      { from: "M", to: "E", via: [[44, 24], [50, 31]], cells: ["blank", "car", "blank", "house"] },
+    ],
+  },
+  [LOVE]: {
+    ring: 2,
+    nodes: { F1: [30, 39], F2: [18, 12], K: [40, 24], J: [36, 32] },
+    segs: [
+      { from: "S", to: "F1", route: "Into Love It", cells: ["blank", "car"] },
+      { from: "F1", to: "F2", route: "Wedding lane", via: [[18, 40], [6, 34], [5, 20]], cells: ["blank", "house", "blank", "house", "car", "lottery", "blank", "house", "marriage"] },
+      { from: "F1", to: "J", route: "Short cut", via: [[24, 30]], cells: ["car", "blank", "lottery"] },
+      { from: "F2", to: "K", route: "Baby lane", via: [[26, 4], [42, 4], [47, 14]], cells: ["babyBoy", "babyGirl", "twins", "house", "babyBoy", "blank", "babyGirl", "tryBaby"] },
+      { from: "F2", to: "K", route: "Twins lane", cells: ["blank", "twins"] },
+      { from: "K", to: "J", cells: ["car"] },
+      { from: "J", to: "E", via: [[44, 30], [50, 32]], cells: ["blank", "house", "blank"] },
+    ],
+  },
+  [LIVE]: {
+    ring: 3,
+    nodes: { G1: [28, 36], G2: [16, 12], H: [40, 18], L: [54, 29] },
+    segs: [
+      { from: "S", to: "G1", route: "Into Live It", cells: ["car", "blank"] },
+      { from: "G1", to: "G2", route: "Travel lane", via: [[20, 30], [16, 20]], cells: ["travel", "car", "blank", "house", "blank", "lottery"] },
+      { from: "G1", to: "L", route: "Good Times lane", via: [[36, 31], [46, 31]], cells: ["lottery", "car", GOOD_TIMES, "blank"] },
+      { from: "G2", to: "H", route: "Auction lane", via: [[22, 4], [36, 4], [46, 10]], cells: ["blank", "auction", "lottery", "auction", "auction", "blank", "auction", "blank", "blank"] },
+      { from: "G2", to: "H", route: "Short cut", cells: ["blank", "auction", "blank"] },
+      { from: "H", to: "L", via: [[49, 21]], cells: ["car", "house", AWESOME] },
+      { from: "L", to: "E", cells: ["house"] },
+    ],
+  },
+  [LEARN]: {
+    ring: 3,
+    nodes: { F: [26, 38], G: [7, 17], N2: [33, 17], Q: [52, 27] },
+    segs: [
+      { from: "S", to: "F", route: "Into Learn It", cells: ["blank", "blank", "blank"] },
+      { from: "F", to: "G", route: "Degree lane", via: [[14, 40], [5, 32]], cells: [PAY_DEGREE, "blank", "blank", "blank", "blank", "lottery", "blank", "car", "degree"] },
+      { from: "F", to: "Q", route: "New career lane", via: [[32, 31], [42, 31]], cells: ["blank", "blank", "house", "blank", "blank", "newCareer"] },
+      { from: "G", to: "N2", route: "Short cut", cells: ["house", "blank"] },
+      { from: "G", to: "N2", route: "Ph.D lane", via: [[17, 6], [28, 3], [40, 7]], cells: [PAY_PHD, "blank", "car", "blank", "blank", "lottery", "blank", "house", "phd"] },
+      { from: "N2", to: "Q", via: [[44, 19]], cells: ["blank", "blank"] },
+      { from: "Q", to: "E", cells: ["blank"] },
+    ],
+  },
 };
-/** Side loops: Earn It's Business Venture loop, Live It's Auction loop, Love It's baby loop, Learn It's Ph.D loop. */
-const SIDE: Record<number, { from: number; to: number; cells: Cell[] }> = {
-  [EARN]: { from: 5, to: 15, cells: ["venture", "venture", "car", "venture", "venture", "house", "venture", "venture", "venture"] },
-  [LEARN]: { from: 12, to: 21, cells: ["blank", ["pay", 10_000, "Pay Tuition"], "phd", "blank", "lottery", "house", "car", "blank"] },
-  [LIVE]: { from: 8, to: 17, cells: ["auction", "lottery", "auction", "blank", "auction", "auction", "blank", "auction"] },
-  [LOVE]: { from: 9, to: 17, cells: ["babyBoy", "babyGirl", "twins", "blank", "babyBoy", "babyGirl", "twins"] },
-};
-/** Blank ring spaces between two START spaces (they belong to the section of the START they lead to). */
-const RING_GAP = 3;
 /** Ring order, clockwise from the top left. */
 const RING_ORDER = [LOVE, LIVE, LEARN, EARN];
 
@@ -205,15 +244,16 @@ const RING_ORDER = [LOVE, LIVE, LEARN, EARN];
 export const BOARD_W = 100;
 export const BOARD_H = 100;
 /** Drawing radius of a space (no two space centres are closer than 2 * SPACE_R). */
-export const SPACE_R = 1.9;
+export const SPACE_R = 1.75;
 
+/** start: a START space; ring: between STARTs; main: on a section's default route; side: on another branch. */
 export type Lane = "start" | "ring" | "main" | "side";
 export interface SpaceDef {
   /** Global id = index into SPACES. */
   id: number;
   section: number;
   lane: Lane;
-  /** Index within its lane (main loop 0..25, side loop 0.., ring gap 0..2). */
+  /** START 0; ring spaces 0.. after their START; track spaces 0.. per section in build order. */
   index: number;
   kind: SpaceKind;
   color: SpaceColor;
@@ -221,22 +261,22 @@ export interface SpaceDef {
   amount?: number;
   /** Printed name, when the space has one (Pay Tuition, Good Times ...). */
   label?: string;
+    /** First space of a branch leaving a fork: the name of that choice ("Baby lane" ...). */
+  route?: string;
   /** Spaces you may move to next: one, or two at a fork (the first is the default). */
   next: number[];
   x: number;
   y: number;
 }
 
-type Pt = [number, number];
-/** `n` points spaced evenly by arc length along a densely sampled curve (open: endpoints excluded). */
-function spaced(curve: Pt[], n: number, closed: boolean): Pt[] {
-  const pts = closed ? [...curve, curve[0]] : curve;
+/** `n` points spaced evenly by arc length along a densely sampled curve (endpoints excluded). */
+function spaced(pts: Pt[], n: number): Pt[] {
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   const total = cum[cum.length - 1];
   const out: Pt[] = [];
   for (let k = 0; k < n; k++) {
-    const d = closed ? (total * k) / n : (total * (k + 1)) / (n + 1);
+    const d = (total * (k + 1)) / (n + 1);
     let i = 1;
     while (i < cum.length - 1 && cum[i] < d) i++;
     const f = (d - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
@@ -245,64 +285,90 @@ function spaced(curve: Pt[], n: number, closed: boolean): Pt[] {
   return out;
 }
 
+/** A smooth (centripetal Catmull-Rom) curve through `pts`, densely sampled. */
+function smooth(pts: Pt[]): Pt[] {
+  const n = pts.length;
+  const ext = (a: Pt, b: Pt): Pt => [2 * a[0] - b[0], 2 * a[1] - b[1]];
+  const P = [ext(pts[0], pts[1]), ...pts, ext(pts[n - 1], pts[n - 2])];
+  const knot = (a: Pt, b: Pt) => Math.max(1e-6, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+  const out: Pt[] = [pts[0]];
+  for (let i = 1; i < P.length - 2; i++) {
+    const [p0, p1, p2, p3] = [P[i - 1], P[i], P[i + 1], P[i + 2]];
+    const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
+    for (let s = 1; s <= 60; s++) {
+      const t = t1 + ((t2 - t1) * s) / 60;
+      const lerp = (a: Pt, b: Pt, ta: number, tb: number): Pt => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
+      const a1 = lerp(p0, p1, 0, t1), a2 = lerp(p1, p2, t1, t2), a3 = lerp(p2, p3, t2, t3);
+      out.push(lerp(lerp(a1, a2, 0, t2), lerp(a2, a3, t1, t3), t1, t2));
+    }
+  }
+  return out;
+}
+
+/** Canonical (Love It corner) coordinates turned clockwise into `section`'s corner. */
+function turn(section: number, [x, y]: Pt): Pt {
+  if (section === LIVE) return [BOARD_W - y, x];
+  if (section === LEARN) return [BOARD_W - x, BOARD_H - y];
+  if (section === EARN) return [y, BOARD_H - x];
+  return [x, y];
+}
+
 function buildBoard(): SpaceDef[] {
   const out: SpaceDef[] = [];
   const add = (section: number, lane: Lane, index: number, c: Cell, [x, y]: Pt): SpaceDef => {
-    const [kind, amount, label] = typeof c === "string" ? [c, undefined, undefined] : c;
+    const [kind, amount, label]: [SpaceKind, number?, string?] = typeof c === "string" ? [c] : c;
     const sp: SpaceDef = { id: out.length, section, lane, index, kind, color: KIND_COLOR[kind], next: [], x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
     if (amount !== undefined) sp.amount = amount;
     if (label !== undefined) sp.label = label;
     out.push(sp);
     return sp;
   };
-  const CX = 50, CY = 50, RING_R = 11.5, LOOP_R = 20, MAIN_IN = 17;
-  // Ring: 4 STARTs plus RING_GAP blanks after each.
-  const ringN = RING_ORDER.length * (RING_GAP + 1);
+  const CX = BOARD_W / 2, CY = BOARD_H / 2, RING_R = 11.5;
+  const polar = (deg: number): Pt => [CX + RING_R * Math.cos((deg * Math.PI) / 180), CY + RING_R * Math.sin((deg * Math.PI) / 180)];
+  // Ring: each START, then its section's ring spaces, evenly spread up to the next START.
   const ringIds: number[] = [];
   const startOf: Record<number, number> = {};
-  const angleOf: Record<number, number> = {};
+  const endOf: Record<number, number> = {};
   RING_ORDER.forEach((sec, k) => {
-    for (let g = 0; g <= RING_GAP; g++) {
-      const slot = k * (RING_GAP + 1) + g;
-      const a = ((-135 + (360 * slot) / ringN) * Math.PI) / 180;
-      const p: Pt = [CX + RING_R * Math.cos(a), CY + RING_R * Math.sin(a)];
-      if (g === 0) { angleOf[sec] = a; startOf[sec] = add(sec, "start", 0, "start", p).id; ringIds.push(startOf[sec]); }
-      else ringIds.push(add(RING_ORDER[(k + 1) % RING_ORDER.length], "ring", g - 1, "blank", p).id);
-    }
+    const a0 = -135 + 90 * k, cnt = TRACKS[sec].ring;
+    startOf[sec] = add(sec, "start", 0, "start", polar(a0)).id;
+    ringIds.push(startOf[sec]);
+    for (let g = 0; g < cnt; g++) ringIds.push((endOf[sec] = add(sec, "ring", g, "blank", polar(a0 + (90 * (g + 1)) / (cnt + 1))).id));
   });
   ringIds.forEach((id, i) => { out[id].next = [ringIds[(i + 1) % ringIds.length]]; });
-  // Main and side loops of each section.
+  // Tracks.
   for (const sec of RING_ORDER) {
-    const a = angleOf[sec];
-    const u: Pt = [Math.cos(a), Math.sin(a)];
-    const center: Pt = [CX + (MAIN_IN + LOOP_R) * u[0], CY + (MAIN_IN + LOOP_R) * u[1]];
-    // A slightly wobbly loop through the entry point (the side facing the ring), sampled densely.
-    const phi0 = a + Math.PI;
-    const curve: Pt[] = [];
-    for (let s = 0; s < 720; s++) {
-      const t = (2 * Math.PI * s) / 720;
-      const r = LOOP_R * (1 + 0.07 * Math.sin(3 * t));
-      curve.push([center[0] + r * Math.cos(phi0 + t), center[1] + r * Math.sin(phi0 + t)]);
+    const tr = TRACKS[sec];
+    const exits = (name: string) => tr.segs.filter((s) => s.from === name);
+    // The default route (first exit at every junction) is the "main" lane.
+    const main = new Set<Seg>();
+    for (let at = "S"; at !== "E";) {
+      const s = exits(at)[0];
+      if (!s || main.has(s)) throw new Error("track without an end");
+      main.add(s);
+      at = s.to;
     }
-    const cells = MAIN[sec];
-    const pts = spaced(curve, cells.length, true);
-    const main = cells.map((c, i) => add(sec, "main", i, c, pts[i]));
-    main.forEach((sp, i) => { sp.next = [i + 1 < main.length ? main[i + 1].id : startOf[sec]]; });
-    out[startOf[sec]].next.push(main[0].id);
-    // Side loop: a curve bowing into the middle of the main loop.
-    const sd = SIDE[sec];
-    const p0 = pts[sd.from], p1 = pts[sd.to];
-    const mid: Pt = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
-    const ctrl: Pt = [center[0] + (center[0] - mid[0]) * 1.2, center[1] + (center[1] - mid[1]) * 1.2];
-    const bez: Pt[] = [];
-    for (let s = 0; s <= 400; s++) {
-      const t = s / 400;
-      bez.push([(1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * ctrl[0] + t * t * p1[0], (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * ctrl[1] + t * t * p1[1]]);
+    const mainNodes = new Set([...main].map((s) => s.to));
+    const nodeId: Record<string, number> = { S: startOf[sec], E: endOf[sec] };
+    const where = (name: string): Pt => (name in nodeId ? [out[nodeId[name]].x, out[nodeId[name]].y] : turn(sec, tr.nodes[name]));
+    const runs: { seg: Seg; spaces: SpaceDef[] }[] = [];
+    let index = 0;
+    for (const seg of tr.segs) {
+      const lane: Lane = main.has(seg) ? "main" : "side";
+      const pts = spaced(smooth([where(seg.from), ...(seg.via ?? []).map((p) => turn(sec, p)), where(seg.to)]), seg.cells.length);
+      const spaces = seg.cells.map((c, i) => add(sec, lane, index++, c, pts[i]));
+      spaces.forEach((sp, i) => { if (i + 1 < spaces.length) sp.next = [spaces[i + 1].id]; });
+      if (seg.from === "S" || exits(seg.from).length > 1) {
+        if (!seg.route) throw new Error("fork without a route name");
+        spaces[0].route = seg.route;
+      }
+      runs.push({ seg, spaces });
+      if (!(seg.to in nodeId)) nodeId[seg.to] = add(sec, mainNodes.has(seg.to) ? "main" : "side", index++, "blank", where(seg.to)).id;
     }
-    const spts = spaced(bez, sd.cells.length, false);
-    const side = sd.cells.map((c, i) => add(sec, "side", i, c, spts[i]));
-    side.forEach((sp, i) => { sp.next = [i + 1 < side.length ? side[i + 1].id : main[sd.to].id]; });
-    main[sd.from].next.push(side[0].id);
+    for (const { seg, spaces } of runs) {
+      out[nodeId[seg.from]].next.push(spaces[0].id);
+      spaces[spaces.length - 1].next = [nodeId[seg.to]];
+    }
   }
   return out;
 }
@@ -354,10 +420,7 @@ const PICK = (them: Effect[], o: { kids?: boolean; join?: boolean } = {}): Effec
 /** "Choose another player. Both: ..." */
 const BOTH = (...fx: Effect[]): Effect[] => [...fx, PICK(fx)];
 
-/**
- * The 84 LIFE cards as [Earn It, Learn It, Live It, Love It]. The effects follow the 83 published
- * cards that are known; the last card is a PLACEHOLDER of our own (one published card is missing).
- */
+/** The 84 LIFE cards as [Earn It, Learn It, Live It, Love It]. The effects follow the published cards. */
 const CARDS: [Ev, Ev, Ev, Ev][] = [
   [["You take a second job mowing lawns.", C(7_000)], ["You join a marching band.", L(300)], ["You swim alongside dolphins.", L(200)], ["Your grandmother's 100th birthday party is a hit: she dances all night.", L(900)]],
   [["You sponsor a local ball team and they win the league.", L(1_000)], ["You finish a programming course.", L(200)], ["A national gallery hangs one of your paintings.", L(1_000)], ["The family plants trees together.", L(100)]],
@@ -442,8 +505,7 @@ const CARDS: [Ev, Ev, Ev, Ev][] = [
   [["A second job driving celebrities.", C(10_000)], ["You run your father's boat aground.", C(-5_000)], ["You join a reality show.", L(800), C(100_000)], ["Your sister moves in after her divorce.", L(-100)]],
   [["Change of heart: pick a new career and start again at step 1.", L(5_000), RESTART], ["You pat your head and rub your tummy at last.", L(100)], ["You fall off the ski lift.", L(-100)], ["Your father names his boat after you.", L(100)]],
   [["Your boss treats you to a weekend away and you come back richer.", C(32_000)], ["You ace your exam.", L(500)], ["A summer backpacking.", L(500), C(-15_000)], ["You help renovate a neighbour's house: choose a player.", PICK([L(200)])]],
-  // PLACEHOLDER: one published card is missing; this one is our own.
-  [["Your side project earns a little.", C(5_000)], ["You learn to bake bread.", L(200)], ["A picnic in the park.", L(200)], ["Family movie night.", L(200)]],
+  [["The company dinner gives you food poisoning.", C(-1_000)], ["You take a motorcycle safety class.", L(100)], ["Mountain biking with your brother, you hit a tree and break your arm.", L(-500), C(-10_000)], ["You buy a camper van and take the whole family on holiday.", L(5_000), C(-30_000)]],
 ];
 
 function buildCards(): LifeCard[] {

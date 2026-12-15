@@ -51,7 +51,7 @@ by Hasbro. District names, card text, the board and every graphic are original.
 
 ### Life Lanes
 
-A spin-and-move life game for 2 to 4 players. Pick one of 24 careers, then spin around four looping
+A spin-and-move life game for 2 to 4 players. Pick one of 24 careers, then spin through four forking
 sections (Earn It, Learn It, Live It, Love It) linked by a ring of START spaces: climb the salary
 ladder, earn a degree and a Ph.D, travel, invest in ventures and auctions, marry, raise children,
 buy houses and cars, and play the lottery. Every other space draws a LIFE card with a different

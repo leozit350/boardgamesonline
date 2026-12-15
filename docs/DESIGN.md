@@ -876,46 +876,58 @@ appears only in `GAME_META.credit` (game footer) and the README credit. The trac
 
 **Everything printed on the board, the cards or the career table is in one file:
 `packages/life-lanes-engine/src/data.ts`.** It has four parts: (1) numbers, (2) the 24 careers,
-(3) the board (lane contents plus the drawing geometry), (4) the 84 LIFE cards. The engine only
-reads its exports, so the file can be replaced as long as the exported names and shapes stay.
-Items still marked `PLACEHOLDER` there are listed below. Tests check the printed special-space
-counts and the minimum spacing of the drawn spaces, so they flag a board edit that breaks either.
+(3) the board (`TRACKS`: the ring and each section's track, space by space, plus our drawing
+coordinates), (4) the 84 LIFE cards. The engine only reads its exports. The board, the careers
+(salaries and d/P/c requirements) and all 84 LIFE cards are verified against photos of the
+published game; items still marked `PLACEHOLDER` are listed below. Tests check the printed
+special-space counts, the ring, the forks and the minimum spacing of the drawn spaces.
 
 ### Rules (authoritative: `src/game.ts`, numbers in `src/data.ts` and `src/constants.ts`)
 
 - Setup: on their first turn each player picks a career (step 1, $5,000) and a START space. The
   first player is random (seeded); a year is one turn for everyone, the host sets the number of
-  years (3..20, default 10; quick play 8).
+  years (3..30, default 10; quick play 8; the rulebook suggests 10, 15 or 30, at least 10).
 - Turn start (the Life Pad): assets age (houses +6 %, cars depreciate; a luxury car becomes a
   classic at 15 years and then gains $5k a year), salary is paid (minus 10 % per child, max 40 %,
-  and 10 % per car), +$5,000 on the first turn, 10 % interest on a negative balance, then per-turn
-  LIFE: married +1,500, +350 per child, +100 per house, +100 economy car, +200 luxury car.
+  and 10 % per car; the first turn pays just the $5,000 starting salary, no extra bonus), 10 %
+  interest on a negative balance, then per-turn LIFE: married +1,500, +350 per child, +100 per
+  house, +100 economy car, +200 luxury car.
 - Then spin 1..10 (+1 economy car, +2 luxury car) and move, or jump to any START space (the turn
   ends there, nothing resolves).
-- Board: a central ring links the four STARTs (clockwise Love It, Live It, Learn It, Earn It, three
-  blank spaces between STARTs). From a START a player goes into its section's main loop or on round
-  the ring. Each main loop (26 spaces) returns to its START and has one side loop: Earn It's
-  Business Venture lane, Learn It's Ph.D lane, Live It's Auction lane, Love It's baby lane (after
-  STOP Try for a Baby). At every fork the player chooses (`route` pending).
+- Board (verified from photos): a central ring links the four STARTs (clockwise Love It, Live It,
+  Learn It, Earn It). After each START come blank ring spaces of that START's section (Love 2,
+  Live 3, Learn 3, Earn 2). From a START a player goes on round the ring (the default) or into the
+  section's track; the track forks at two junctions (plain blank spaces), the branches join again,
+  and the track ends on the last ring space before the next START. So a section is the short ring
+  path or the long track, both leading to the next START. Branches: Earn It promotion lane /
+  venture lane, then a short cut / big venture lane; Learn It degree lane / new career lane, then a
+  short cut / Ph.D lane; Live It travel lane / Good Times lane, then auction lane / short cut;
+  Love It wedding lane / short cut, then baby lane (ending at STOP Try for a Baby) / twins lane.
+  At every fork the player chooses (`route` pending; each branch's first space carries a `route`
+  name shown on the buttons).
 - Red spaces stop the move and resolve; pink spaces resolve when passed or landed on; others only
   when landed on. Blank and START spaces draw a LIFE card: the event for the section of the space.
-- Spaces: +1 / +2 Promotion (a "c" step needs CHANCE 1 or 2; on +2 a CHANCE 0 may retry once),
+- Spaces: +1 / +2 Promotion (a "c" step needs CHANCE 1 or 2; on +2 a CHANCE 0 gets one more try;
+  a missing degree / Ph.D or the top step leaves the salary where it is, no LIFE card),
   Business Venture / Auction (stake $10k..$100k in steps of $10k; CHANCE 1/2 doubles, 0 loses;
-  decline = LIFE card), Pay Tuition $20,000 then Earn Degree (+2,000 LIFE), Pay Tuition $10,000 then
-  STOP Earn a Ph.D (+3,000 LIFE, +1 promotion), May Choose a New Career (switch at the same step,
-  requirements apply), STOP Pay Travel Expenses ($20,000), Good Times and Awesome Adventure (+1,000
-  LIFE each), STOP Get Married (others pay $1,000 each, +3,000 LIFE; anniversary when already
-  married: $500 each, +3,000 LIFE), STOP Try for a Baby (CHANCE 0 none, 1 baby, 2 twins), Baby Boy,
-  Baby Girl, Twins (max 2 babies a year and 9 in all; each other player pays $500 per baby), House
+  decline = LIFE card), Pay Tuition (pink; $20,000 at the start of the degree lane, $10,000 at the
+  start of the Ph.D lane; always paid), Earn a Degree (pink, +2,000 LIFE, every time), STOP Earn a
+  Ph.D (+3,000 LIFE, +1 promotion, every time), May Choose a New Career (switch at the same step,
+  requirements apply), STOP Pay Travel Expenses ($20,000), Good Times (+1,000 LIFE) and Awesome
+  Adventure (+5,000 LIFE), STOP Get Married (others pay $1,000 each, +3,000 LIFE; anniversary when
+  already married: $500 each, +3,000 LIFE), STOP Try for a Baby (CHANCE 0 none, 1 baby, 2 twins),
+  Baby Boy, Baby Girl, Twins (max 2 babies a year and 9 in all; each other player pays $500 per
+  baby and the parent gets +350 LIFE once per child, on top of +350 per child every turn), House
   ($200k / $500k / $1M, max one of each) and Car ($10k / $50k, max one of each): buy, sell at the
   current value, or decline for a LIFE card. Lottery: the lander picks 3 numbers of 1..10, every
-  other player 1, the wheel spins until a picked number comes up; the pot starts at $50,000 and
-  grows $25,000 after each year nobody won it.
+  other player 1 (no sharing), the wheel spins until a picked number comes up (there is always a
+  winner); the prize starts at $50,000 every draw and grows $25,000 with every spin nobody wins.
 - LIFE card effects (`Effect` in `data.ts`): cash, LIFE (either sign), +1 promotion, move the salary
   back one step, lose one year's salary, go to a section's START (the move ends), every other
   player gains/pays, every player gains LIFE, cash per child, adopt twins, restart in a new career,
-  and "choose another player" (`target` pending: the effect happens to them, optionally only
-  players with children, optionally moving their pawn to yours).
+  and "choose another player" (`target` pending: only players who already took a turn, optionally
+  only those with children; the effect happens to them, optionally moving their pawn to yours).
+  When nobody can be chosen the card is put away and another card is drawn.
 - End: after the last year every house and car is sold at its current value, money converts to
   LIFE at the secret rate ($80..$120 per point, drawn at the start; savings round down, debt rounds
   up against you), most LIFE wins, ties share. `viewFor` hides the rate (null) until game over, plus
@@ -934,8 +946,8 @@ hard; well under 1 ms), `botDelayMs`, `animationMs`, `ANIM_MS`, data and rules h
 Bots: easy picks mostly at random; normal values each section (promotion lookahead, degree unlock
 value, marriage and children against salary cuts) with noise; hard adds a path value over the next
 spaces at forks, jumps to the best START when the gap is worth it, and picks targets (help the
-weakest, hurt the leader). 200-game 4-player check (hard, normal, easy, hard): wins hard 78 / 72,
-normal 35, easy 15.
+weakest, hurt the leader). At a START, the ring option is valued as the next section. 200-game
+4-player check (hard, normal, easy, hard): wins hard 74 / 91, normal 27, easy 8.
 
 ### Worker and web
 
@@ -956,40 +968,46 @@ card pop-ups, and a game-over sheet revealing the rate. On narrow screens everyt
 the board. Debug hook `window.__ll` (`state`, `view`, `act`, `load`, `ctrl`, `autopilot(on)`,
 `debug { delayScale, autopilot }`, `animScale`).
 
-### Placeholder data (marked `PLACEHOLDER` in `data.ts`)
+### Verified data and remaining assumptions
 
-- **Spin range 1..10.** Not in the found sources (they note keys 4 and 9 may be unused; unresolved).
-- **Space-by-space order.** The board shape (ring of STARTs, four petal loops, side lanes) and the
-  special spaces with their counts and printed amounts follow a photo of the published board; the
-  order of spaces along each lane, the number of blank spaces and where the side loops fork and
-  rejoin are our approximation.
-- **One LIFE card** of the 84 is our own (83 were transcribed; their amounts and effects follow the
-  published cards, the wording is ours).
+Verified against photos of the published game: the board space by space (ring and tracks), all 24
+careers (salaries and d/P/c requirements), all 84 LIFE cards. Confirmed by the rulebook: CHANCE
+spins 0 / 1 / 2; the secret rate $80..$120 ($100 on average); marriage (+$1,000 from each player,
+3,000 LIFE, 1,500 a turn) and anniversary ($500 each, +3,000); cars (economy $10k, +1 move, 100
+LIFE a turn, loses $1k a year; luxury $50k, +2 moves, 200 a turn, loses $5k a year, classic after
+15 years then +$5k a year; each car -10 % salary); houses ($200k / $500k / $1M, one of each, 100
+LIFE a turn, +6 % a turn); 10 % debt interest at turn start; car / house / venture / auction
+decline = LIFE card; stakes $10k..$100k, 1-2 doubles, 0 loses; children (+$500 from each player,
+350 LIFE once, then 350 a turn, -10 % salary each up to 40 %); no first-turn bonus; promotions
+that cannot happen do nothing; tuition always paid; degree / Ph.D always pay out; lottery rules;
+"choose another player" only among players who took a turn (else draw another card).
+
+Still assumed (marked `PLACEHOLDER` in `data.ts` where it is a number):
+
+- **Spin range 1..10** (the pad has keys 1..10).
 - **CHANCE faces 0, 1, 2 equally likely.**
-- **Lottery pot** $50,000 at the start and after a win; +$25,000 per year nobody won.
-- **Baby gift** $500 from each other player per baby.
-- **Secret rate** a whole number of dollars in $80..$120, uniform.
+- **Lottery prize** $50,000 at the start of a draw, +$25,000 per spin nobody wins (pending a test of
+  the electronic pad).
+- **Baby gift** $500 per baby: confirmed; the one-time 350 LIFE also applies to adopted twins (a
+  LIFE card), which get no gifts.
+- **Secret rate** a whole number of dollars, uniform in $80..$120.
+- **Ring space counts** 2 / 3 / 3 / 2 after the Love / Live / Learn / Earn STARTs, read from a photo.
 
 ### Assumptions and resolved conflicts
 
-- Degree and Ph.D cost: the brief's tips say $20k / $10k; the board prints those amounts on the two
-  Pay Tuition spaces in front of the degree and Ph.D. Resolved: the tuition spaces carry the cost
-  (`DEGREE_COST` = `PHD_COST` = 0), so nobody pays twice. Tuition is owed only when the degree / Ph.D
-  right after it can still be earned; otherwise the tuition space draws a LIFE card.
-- Earlier placeholder board (four 24-space loops with crossings) replaced by the photo's shape: a
-  ring of STARTs with four main loops and side loops. Moving between sections happens via the ring
-  (or by jumping to a START), not by crossings.
-- Ring spaces between STARTs are blank and belong to the section of the START they lead to (their
-  LIFE card uses that section's event).
-- A space whose action cannot happen (top step, missing degree, Ph.D without degree, already own
-  every house / car on offer, baby cap reached, no career to switch to) draws a LIFE card.
-- A Ph.D needs a degree.
+- Degree and Ph.D cost: the board prints $20k / $10k on the Pay Tuition spaces at the start of the
+  degree and Ph.D lanes; the degree / Ph.D spaces themselves cost nothing. The rules give no
+  exemption, so tuition is always paid and the degree / Ph.D LIFE always paid out (holding a Ph.D
+  without a degree cannot happen on the board: the Ph.D lane starts after Earn a Degree).
+- Ring spaces belong to the section of the START they follow (their LIFE card uses that section's
+  event); the last one is also where that section's track rejoins the ring.
+- A space whose action cannot happen (already own every house / car on offer, baby cap reached, no
+  career to switch to) draws a LIFE card. Promotions are the exception (rulebook): nothing happens.
 - Economy and luxury car move bonuses and LIFE add up when a player owns both.
 - Debt is allowed for anything (buying, paying, staking); 10 % interest at each turn start.
 - Switching careers keeps the step; switching into a "c" step needs a CHANCE success.
 - Jumping to a START ends the turn without resolving it.
-- Per-turn LIFE: +350 per child is applied every turn (like marriage's +1,500), in addition to
-  nothing extra at birth.
+- Per-turn LIFE: +350 per child every turn (like marriage's +1,500), plus +350 once at birth.
 - Unstarted players (before their first turn) still pick a lottery number when someone else lands
   on a lottery space.
 - Card effects: "choose another player" effects happen immediately to the chosen player (a pawn

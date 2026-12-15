@@ -6,12 +6,12 @@ import type { Action, ApplyResult, AssetId, ChancePurpose, GameConfig, GameEvent
 import { clone } from "./clone";
 import { makeRng, shuffle } from "./rng";
 import {
-  ANNIVERSARY_GIFT, ANNIVERSARY_LIFE, BABY_GIFT, CAREERS, CARS, CHANCE_FACES, DEGREE_COST, DEGREE_LIFE, FIRST_TURN_BONUS, HOUSES, INVEST_MAX,
+  ANNIVERSARY_GIFT, ANNIVERSARY_LIFE, BABY_GIFT, CAREERS, CARS, CHANCE_FACES, DEGREE_LIFE, HOUSES, INVEST_MAX,
   INVEST_MIN, INVEST_STEP, LIFE_CARDS, LOTTERY_GROWTH, LOTTERY_LANDER_PICKS, LOTTERY_MAX, LOTTERY_OTHER_PICKS, LOTTERY_START_POT, MAX_BABIES,
-  MAX_BABIES_PER_YEAR, PHD_COST, PHD_LIFE, RATE_MAX, RATE_MIN, SECTIONS, SPACES, SPIN_MAX, SPIN_MIN, START_SPACES, TRAVEL_COST, WEDDING_GIFT,
+  MAX_BABIES_PER_YEAR, PHD_LIFE, RATE_MAX, RATE_MIN, SECTIONS, SPACES, SPIN_MAX, SPIN_MIN, START_SPACES, TRAVEL_COST, WEDDING_GIFT,
   WEDDING_LIFE, type Effect, type SpaceDef,
 } from "./data";
-import { DEBT_INTEREST, DEFAULT_YEARS, HOUSE_GROWTH, LOG_SIZE, MAX_PLAYERS, MAX_YEARS, MIN_PLAYERS, MIN_YEARS } from "./constants";
+import { DEBT_INTEREST, DEFAULT_YEARS, HOUSE_GROWTH, LIFE_PER_CHILD, LOG_SIZE, MAX_PLAYERS, MAX_YEARS, MIN_PLAYERS, MIN_YEARS } from "./constants";
 import { assetValue, careerOptions, careerSalary, carPrice, carValue, housePrice, isCar, isHouse, lifePerTurn, meetsReq, moneyToLife, moveBonus, salaryPaid } from "./rules";
 
 export class RuleError extends Error {
@@ -110,7 +110,6 @@ export function createGame(config: GameConfig): ApplyResult {
     pending: null,
     lottery: null,
     lotteryPot: LOTTERY_START_POT,
-    lotteryWonThisYear: false,
     deck,
     discard: [],
     rate,
@@ -150,7 +149,7 @@ function startTurn(c: Ctx): void {
   s.pending = { kind: "turn", seat: s.turn };
 }
 
-/** The pad's turn-start accounting: assets age, salary, first-turn bonus, interest, LIFE. */
+/** The pad's turn-start accounting: assets age, salary, interest, LIFE. */
 function padTurnStart(c: Ctx, seat: number): void {
   const p = c.s.players[seat];
   p.turns++;
@@ -161,13 +160,12 @@ function padTurnStart(c: Ctx, seat: number): void {
     for (const car of p.cars) car.age++;
   }
   const salary = salaryPaid(p);
-  const bonus = first ? FIRST_TURN_BONUS : 0;
-  p.money += salary + bonus;
+  p.money += salary;
   const interest = p.money < 0 ? Math.ceil(-p.money * DEBT_INTEREST) : 0;
   p.money -= interest;
   const life = lifePerTurn(p);
   p.life += life;
-  emit(c, { type: "pad", seat, salary, bonus, interest, life });
+  emit(c, { type: "pad", seat, salary, interest, life });
 }
 
 function endTurn(c: Ctx): void {
@@ -178,11 +176,6 @@ function endTurn(c: Ctx): void {
   const next = (s.turn + 1) % s.config.numPlayers;
   if (next === s.first) {
     emit(c, { type: "yearEnd", year: s.year });
-    if (!s.lotteryWonThisYear) {
-      s.lotteryPot += LOTTERY_GROWTH;
-      emit(c, { type: "potGrows", pot: s.lotteryPot });
-    }
-    s.lotteryWonThisYear = false;
     if (s.year >= s.config.years) return endGame(c);
     s.year++;
   }
@@ -265,44 +258,34 @@ function resolveSpace(c: Ctx, seat: number, sp: SpaceDef, passing: boolean): voi
     case "start":
     case "blank":
       return drawCard(c, seat, sp.section);
-    case "promo1": {
-      const r = promoteOnce(c, seat, null);
-      if (r !== "ok" && r !== "chance") drawCard(c, seat, sp.section);
+    // A promotion that cannot happen (top step, missing degree / Ph.D, failed CHANCE) leaves the salary where it is.
+    case "promo1":
+      promoteOnce(c, seat, null);
       return;
-    }
     case "promo2": {
       const retry = { left: 1 };
-      const r = promoteOnce(c, seat, retry);
-      if (r === "ok") promoteOnce(c, seat, retry);
-      else if (r !== "chance") drawCard(c, seat, sp.section);
+      if (promoteOnce(c, seat, retry) === "ok") promoteOnce(c, seat, retry);
       return;
     }
     case "venture":
     case "auction":
       s.pending = { kind: "invest", seat, what: sp.kind };
       return;
-    case "pay": {
-      // Tuition is only owed for a degree / Ph.D you can still earn (the space right after it).
-      const after = SPACES[sp.next[0]].kind;
-      if ((after === "degree" && p.degree) || (after === "phd" && (!p.degree || p.phd))) return drawCard(c, seat, sp.section);
+    case "pay":
       return addCash(c, seat, -(sp.amount ?? 0), "pay");
-    }
     case "lifePoints":
       return addLife(c, seat, sp.amount ?? 0, "lifeSpace");
     case "travel":
       return addCash(c, seat, -TRAVEL_COST, "travel");
+    // The rules give no exemption: the LIFE points come every time.
     case "degree":
-      if (p.degree) return drawCard(c, seat, sp.section);
       p.degree = true;
       emit(c, { type: "degree", seat, phd: false });
-      addCash(c, seat, -DEGREE_COST, "degree");
       addLife(c, seat, DEGREE_LIFE, "degree");
       return;
     case "phd":
-      if (!p.degree || p.phd) return drawCard(c, seat, sp.section);
       p.phd = true;
       emit(c, { type: "degree", seat, phd: true });
-      addCash(c, seat, -PHD_COST, "phd");
       addLife(c, seat, PHD_LIFE, "phd");
       promoteOnce(c, seat, null);
       return;
@@ -361,6 +344,7 @@ function addBabies(c: Ctx, seat: number, n: number, kind: "boy" | "girl" | "twin
   p.babiesThisYear += k;
   emit(c, { type: "babies", seat, count: k, kind });
   for (const o of others(c.s, seat)) transfer(c, o, seat, BABY_GIFT * k, "baby");
+  addLife(c, seat, LIFE_PER_CHILD * k, "baby");
 }
 
 type PromoResult = "ok" | "top" | "degree" | "phd" | "chance";
@@ -397,14 +381,25 @@ function promoteOnce(c: Ctx, seat: number, retry: { left: number } | null): Prom
 
 // ---------------------------------------------------------------- LIFE cards
 
+/** Players a "choose another player" effect may pick: others who already took a turn (with children, if asked). */
+function pickOptions(s: GameState, seat: number, f: Extract<Effect, { k: "pick" }>): number[] {
+  return others(s, seat).filter((o) => s.players[o].started && (!f.kids || s.players[o].kids > 0));
+}
+
 function drawCard(c: Ctx, seat: number, section: number): void {
   const s = c.s;
-  if (s.deck.length === 0) {
-    s.deck = shuffle(s.discard, () => rand(c));
-    s.discard = [];
+  let id = -1;
+  // A card that asks you to choose another player when nobody can be chosen is put away: draw another.
+  for (let tries = 0; tries <= LIFE_CARDS.length; tries++) {
+    if (s.deck.length === 0) {
+      s.deck = shuffle(s.discard, () => rand(c));
+      s.discard = [];
+    }
+    id = s.deck.shift()!;
+    s.discard.push(id);
+    const pick = LIFE_CARDS[id].events[section].fx.find((f) => f.k === "pick") as Extract<Effect, { k: "pick" }> | undefined;
+    if (!pick || pickOptions(s, seat, pick).length > 0) break;
   }
-  const id = s.deck.shift()!;
-  s.discard.push(id);
   const e = LIFE_CARDS[id].events[section];
   emit(c, { type: "card", seat, card: id, section, text: e.text });
   for (const f of e.fx) applyEffect(c, seat, f);
@@ -450,6 +445,7 @@ function applyEffect(c: Ctx, seat: number, f: Effect): void {
         if (k > 0) {
           p.kids += k;
           emit(c, { type: "babies", seat, count: k, kind: "twins" });
+          addLife(c, seat, LIFE_PER_CHILD * k, "baby");
         }
       }
       return;
@@ -457,8 +453,8 @@ function applyEffect(c: Ctx, seat: number, f: Effect): void {
       s.pending = { kind: "career", seat, options: CAREERS.filter((x) => x.id !== p.career).map((x) => x.id), restart: true };
       return;
     case "pick": {
-      const options = others(s, seat).filter((o) => !f.kids || s.players[o].kids > 0);
-      if (options.length === 0) return;
+      const options = pickOptions(s, seat, f);
+      if (options.length === 0) return; // drawCard never lets this happen
       const ev = [...s.log, ...c.ev].reverse().find((e) => e.type === "card") as Extract<GameEvent, { type: "card" }>;
       s.pending = { kind: "target", seat, options, card: ev.card, section: ev.section };
       return;
@@ -613,7 +609,7 @@ function handle(c: Ctx, seat: number, a: Action): void {
   fail("bad_action", `action ${String((a as { type?: unknown }).type)} is not allowed now (${pend.kind})`);
 }
 
-/** Spin until a picked number comes up; its owner wins the pot. */
+/** Spin until a picked number comes up; its owner wins the pot, which grows after every spin without a winner. */
 function runLottery(c: Ctx): void {
   const s = c.s;
   const L = s.lottery!;
@@ -621,14 +617,14 @@ function runLottery(c: Ctx): void {
   for (let i = 0; i < 500 && winner < 0; i++) {
     const v = 1 + Math.floor(rand(c) * LOTTERY_MAX);
     winner = L.picks.findIndex((ns) => ns.includes(v));
-    emit(c, { type: "lotterySpin", value: v, winner: winner < 0 ? null : winner });
+    if (winner < 0) s.lotteryPot += LOTTERY_GROWTH;
+    emit(c, { type: "lotterySpin", value: v, winner: winner < 0 ? null : winner, pot: s.lotteryPot });
   }
-  if (winner < 0) winner = L.lander; // practically unreachable safety valve
+  if (winner < 0) winner = L.lander; // unreachable: picked numbers always exist
   const pot = s.lotteryPot;
   emit(c, { type: "lotteryWin", seat: winner, pot });
   addCash(c, winner, pot, "lottery");
   s.lotteryPot = LOTTERY_START_POT;
-  s.lotteryWonThisYear = true;
   s.lottery = null;
 }
 

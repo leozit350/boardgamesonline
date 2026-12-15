@@ -152,11 +152,8 @@ export function Decision({ v, me, names, send }: { v: PlayerView; me: number | n
     }
     case "route": {
       const label = (o: number) => {
-        const sp = SPACES[o], at = SPACES[p.at];
-        if (sp.lane === "main" && at.lane === "start") return `Into ${SECTION_NAMES[sp.section]}`;
-        if (sp.lane === "side") return sp.section === 0 ? "Venture lane" : sp.section === 2 ? "Auction lane" : sp.section === 3 ? "Baby lane" : "Ph.D lane";
-        if (at.lane === "start") return `On to ${SECTION_NAMES[sp.section]}`;
-        return "Stay on the main loop";
+        const sp = SPACES[o];
+        return sp.route ?? (sp.lane === "ring" ? "On round the ring" : "Keep going");
       };
       return (
         <div class="ll-decision" data-testid="route">

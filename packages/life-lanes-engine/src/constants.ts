@@ -6,7 +6,7 @@ export const MAX_PLAYERS = 4;
 /** Game length in years: host's choice, default 10. */
 export const DEFAULT_YEARS = 10;
 export const MIN_YEARS = 3;
-export const MAX_YEARS = 20;
+export const MAX_YEARS = 30;
 
 /** Turn start: salary shrinks 10% per child (at most 40%) and 10% per car. */
 export const CHILD_SALARY_CUT = 0.1;
@@ -44,7 +44,8 @@ export const TIMEOUTS = {
 export const HOUSE_RULES = {
   /** The first player is random (seeded); the year starts with them each time. */
   randomFirst: true,
-  /** A space whose action cannot happen (top step, missing degree, baby cap, already own every house...) draws a LIFE card instead. */
+  /** A space whose action cannot happen (baby cap, already own every house / car, no career to switch to) draws a LIFE card instead.
+   *  (Promotions are the exception, per the rules: an impossible promotion just leaves the salary where it is.) */
   impossibleDrawsCard: true,
   /** Economy and luxury car move bonuses add up when you own both. */
   carBonusesStack: true,
@@ -52,8 +53,6 @@ export const HOUSE_RULES = {
   debtAllowed: true,
   /** Switching careers keeps your step; a CHANCE step needs a successful CHANCE spin to switch in. */
   careerSwitchSameStep: true,
-  /** A Ph.D needs a degree; without one, the space draws a LIFE card. */
-  phdNeedsDegree: true,
   /** Jumping to a START space ends the turn without resolving it. */
   jumpResolvesNothing: true,
 } as const;

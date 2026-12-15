@@ -39,7 +39,7 @@ export function spaceName(sp: SpaceDef): string {
   const base = SPACE_NAME[sp.kind];
   if (sp.kind === "pay" && sp.amount) return `${sp.label ?? "Pay"}: pay ${money(sp.amount)}`;
   if (sp.kind === "lifePoints" && sp.amount) return `${sp.label ?? "LIFE"}: +${pts(sp.amount)} LIFE`;
-  if (sp.lane === "ring" && sp.kind === "blank") return `LIFE card (on the way to ${SECTION_NAMES[sp.section]})`;
+  if (sp.lane === "ring" && sp.kind === "blank") return `LIFE card (ring, ${SECTION_NAMES[sp.section]})`;
   if (sp.kind === "start") return `${SECTION_NAMES[sp.section]} START`;
   return base;
 }
@@ -68,7 +68,7 @@ export function makeNames(seats: SeatInfo[], me: number | null): Names {
 
 const REASON: Partial<Record<Reason, string>> = {
   travel: "travel expenses", pay: "tuition", degree: "a degree", phd: "a Ph.D", wedding: "the wedding", anniversary: "an anniversary",
-  baby: "a baby gift", lifeSpace: "a +LIFE space", card: "a LIFE card", buy: "a purchase", sell: "a sale", lottery: "the lottery",
+  baby: "a new baby", lifeSpace: "a +LIFE space", card: "a LIFE card", buy: "a purchase", sell: "a sale", lottery: "the lottery",
   venture: "a business venture", auction: "an auction",
 };
 
@@ -80,7 +80,6 @@ export function eventText(e: GameEvent, n: Names): string | null {
     case "turnStart": return `Year ${e.year}: ${n.pos(e.seat)} turn`;
     case "pad": {
       const bits = [`salary ${money(e.salary)}`];
-      if (e.bonus) bits.push(`first-turn bonus ${money(e.bonus)}`);
       if (e.interest) bits.push(`interest −${money(e.interest)}`);
       if (e.life) bits.push(`+${pts(e.life)} LIFE`);
       return `Pad: ${bits.join(", ")}`;
@@ -112,9 +111,8 @@ export function eventText(e: GameEvent, n: Names): string | null {
     case "declined": return e.kind === "career" ? `${n.who(e.seat)} ${n.v(e.seat, "keep", "keeps")} the same career` : `${n.who(e.seat)} ${n.v(e.seat, "pass", "passes")} and ${n.v(e.seat, "draw", "draws")} a LIFE card`;
     case "lotteryStart": return `Lottery! The pot is ${money(e.pot)}`;
     case "lotteryPick": return `${n.who(e.seat)} ${n.v(e.seat, "pick", "picks")} ${e.numbers.join(", ")}`;
-    case "lotterySpin": return `Lottery spin: ${e.value}${e.winner === null ? "" : ` (${n.pos(e.winner)} number)`}`;
+    case "lotterySpin": return `Lottery spin: ${e.value}${e.winner === null ? ` (no winner: the pot grows to ${money(e.pot)})` : ` (${n.pos(e.winner)} number)`}`;
     case "lotteryWin": return `${n.who(e.seat)} ${n.v(e.seat, "win", "wins")} the lottery: ${money(e.pot)}!`;
-    case "potGrows": return `Nobody won the lottery this year: the pot grows to ${money(e.pot)}`;
     case "yearEnd": return null;
     case "gameOver": {
       const w = e.winners.map((s) => n.who(s)).join(" and ");

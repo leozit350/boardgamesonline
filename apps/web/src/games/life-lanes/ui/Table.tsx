@@ -37,7 +37,7 @@ function floatersOf(e: GameEvent): { seat: number; amt: number; life?: boolean }
     case "cash": return [{ seat: e.seat, amt: e.amount }];
     case "life": return [{ seat: e.seat, amt: e.amount, life: true }];
     case "transfer": return [{ seat: e.from, amt: -e.amount }, { seat: e.to, amt: e.amount }];
-    case "pad": return [{ seat: e.seat, amt: e.salary + e.bonus - e.interest }, ...(e.life ? [{ seat: e.seat, amt: e.life, life: true }] : [])];
+    case "pad": return [{ seat: e.seat, amt: e.salary - e.interest }, ...(e.life ? [{ seat: e.seat, amt: e.life, life: true }] : [])];
     case "asset": return [{ seat: e.seat, amt: e.bought ? -e.price : e.price }];
     case "invest": return [{ seat: e.seat, amt: e.won ? e.amount : -e.amount }];
     case "lotteryWin": return [{ seat: e.seat, amt: e.pot }];
@@ -114,7 +114,7 @@ export function Table({ ctrl, onLeave, roomCode }: { ctrl: GameController; onLea
         case "lotterySpin": {
           const ms = ANIM_MS.lottery * 0.8 * k;
           setSpinMs(ms);
-          setSpin({ faces: LOTTO_FACES, value: e.value, key: ++idRef.current, label: e.winner === null ? "Lottery: no winner yet" : `Lottery: ${names.pos(e.winner)} number!` });
+          setSpin({ faces: LOTTO_FACES, value: e.value, key: ++idRef.current, label: e.winner === null ? `Lottery: no winner yet, pot ${short(e.pot)}` : `Lottery: ${names.pos(e.winner)} number!` });
           await sleep(ms + 150 * k);
           break;
         }

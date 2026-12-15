@@ -123,16 +123,23 @@ function spaceWorth(v: PlayerView, seat: number, id: number, left: number): numb
     case "promo1": w = promoGain(p, left, 1); break;
     case "promo2": w = promoGain(p, left, 2); break;
     case "venture": case "auction": w = 350; break;
-    case "pay": { const nx = SPACES[sp.next[0]].kind; w = (nx === "degree" && p.degree) || (nx === "phd" && (!p.degree || p.phd)) ? 300 : -(sp.amount ?? 0) / RATE; break; }
+    case "pay": w = -(sp.amount ?? 0) / RATE; break;
     case "lifePoints": w = sp.amount ?? 0; break;
     case "travel": w = -200; break;
-    case "degree": w = p.degree ? 300 : DEGREE_LIFE; break;
-    case "phd": w = p.degree && !p.phd ? PHD_LIFE + promoGain({ ...p, phd: true }, left, 1) : 300; break;
+    case "degree": w = DEGREE_LIFE; break;
+    case "phd": w = PHD_LIFE + promoGain({ ...p, phd: true }, left, 1); break;
     case "marriage": w = p.married ? 3_000 : WEDDING_LIFE + LIFE_MARRIED * Math.max(0, left - 1); break;
     case "tryBaby": case "babyBoy": case "babyGirl": case "twins": w = (LIFE_PER_CHILD - (0.1 * careerSalary(p)) / RATE) * Math.max(0, left - 1) * (sp.kind === "twins" ? 2 : 1); break;
     default: w = 300;
   }
   return w * land;
+}
+
+/** The section a route option leads into: ring spaces lead on to the next START's section. */
+function routeSection(id: number): number {
+  let at = id;
+  for (let i = 0; i < 10 && SPACES[at].lane === "ring"; i++) at = SPACES[at].next[0];
+  return SPACES[at].section;
 }
 
 /** Worth of the next `steps` spaces down a branch (first lane at later forks). */
@@ -197,7 +204,7 @@ export function chooseBotAction(view: PlayerView, level: BotLevel, rng: () => nu
       const noise = level === "normal" ? 1_500 : 0;
       let best = pend.options[0], bv = -Infinity;
       for (const o of pend.options) {
-        const x = vals[SPACES[o].section] + (level === "hard" ? pathWorth(v, me, o, left) : 0) + rng() * noise;
+        const x = vals[routeSection(o)] + (level === "hard" ? pathWorth(v, me, o, left) : 0) + rng() * noise;
         if (x > bv) { bv = x; best = o; }
       }
       return { type: "route", to: best };

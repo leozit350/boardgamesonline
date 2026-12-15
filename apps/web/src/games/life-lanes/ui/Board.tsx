@@ -51,7 +51,7 @@ export function Board({ pawns, turnSeat, options, onPick, landed, focus, onSpace
       {SECTIONS.map((s, i) => {
         const [qx, qy] = QUAD[i];
         const left = qx === 0, top = qy === 0;
-        // Names and emblems sit in the outer corners, which the loops leave free.
+        // Names and emblems sit in the outer corners, which the tracks leave free.
         const tx = left ? 2.4 : BOARD_W - 2.4, ty = top ? 4.4 : BOARD_H - 2.4;
         return (
           <g key={s.key} class="ll-sec">

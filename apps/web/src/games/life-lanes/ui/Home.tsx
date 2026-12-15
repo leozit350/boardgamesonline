@@ -12,7 +12,7 @@ import { Logo } from "./Logo";
 
 const COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => ({ v: MIN_PLAYERS + i, t: String(MIN_PLAYERS + i) }));
 /** Game lengths offered in the UI (the engine accepts MIN_YEARS..MAX_YEARS). */
-export const YEARS = [5, 8, 10, 15].map((v) => ({ v, t: String(v) }));
+export const YEARS = [5, 8, 10, 15, 30].map((v) => ({ v, t: String(v) }));
 const YEARS_KEY = "bgo.ll.years";
 const loadYears = () => { const y = Number(lsGet(YEARS_KEY)); return YEARS.some((o) => o.v === y) ? y : DEFAULT_YEARS; };
 

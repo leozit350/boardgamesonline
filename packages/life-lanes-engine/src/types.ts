@@ -87,9 +87,8 @@ export interface GameState {
   move: MoveState | null;
   pending: Pending | null;
   lottery: Lottery | null;
+  /** The lottery prize: LOTTERY_START_POT, growing during a draw with every spin nobody wins. */
   lotteryPot: number;
-  /** True once somebody won the lottery this year (the pot does not grow then). */
-  lotteryWonThisYear: boolean;
   /** LIFE deck (card ids, top = index 0). Hidden. */
   deck: number[];
   discard: number[];
@@ -122,7 +121,7 @@ export type ActionType = Action["type"];
 
 /** Why money or LIFE changed (the client turns these into text). */
 export type Reason =
-  | "salary" | "bonus" | "interest" | "perTurn" | "travel" | "pay" | "lifeSpace" | "degree" | "phd" | "wedding" | "anniversary"
+  | "salary" | "interest" | "perTurn" | "travel" | "pay" | "lifeSpace" | "degree" | "phd" | "wedding" | "anniversary"
   | "baby" | "venture" | "auction" | "buy" | "sell" | "lottery" | "card" | "final";
 
 export type ChancePurpose = "promotion" | "venture" | "auction" | "baby" | "career";
@@ -133,7 +132,7 @@ export type GameEvent =
   | { type: "setup"; seat: number; career: number; start: number }
   | { type: "turnStart"; seat: number; year: number; turnCount: number }
   /** The pad's turn-start accounting (amounts already applied; `salary` is after reductions). */
-  | { type: "pad"; seat: number; salary: number; bonus: number; interest: number; life: number }
+  | { type: "pad"; seat: number; salary: number; interest: number; life: number }
   | { type: "spin"; seat: number; value: number; bonus: number; total: number }
   | { type: "move"; seat: number; from: number; to: number; path: number[] }
   | { type: "jump"; seat: number; from: number; to: number }
@@ -163,9 +162,9 @@ export type GameEvent =
   | { type: "declined"; seat: number; kind: PendingKind }
   | { type: "lotteryStart"; seat: number; pot: number }
   | { type: "lotteryPick"; seat: number; numbers: number[] }
-  | { type: "lotterySpin"; value: number; winner: number | null }
+  /** `pot` = the prize after this spin (it grows when nobody wins). */
+  | { type: "lotterySpin"; value: number; winner: number | null; pot: number }
   | { type: "lotteryWin"; seat: number; pot: number }
-  | { type: "potGrows"; pot: number }
   | { type: "yearEnd"; year: number }
   /** Final accounting. `rate` is revealed here. */
   | { type: "gameOver"; rate: number; winners: number[]; scores: number[]; sales: number[]; money: number[]; moneyLife: number[]; life: number[] };
