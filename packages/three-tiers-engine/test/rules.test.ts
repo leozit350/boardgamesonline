@@ -211,7 +211,7 @@ describe("elevators and the Rental Car line", () => {
   });
   it("level 2 / 3 Rent a Car sends you to the level 1 line; level 1 is just passing through", () => {
     let s = newGame(3);
-    place(s, 0, 2, 21);
+    place(s, 0, 2, 5);
     let r = roll(s, 3);
     expect(r.state.players[0]).toMatchObject({ level: 1, idx: CORNERS[1].rentcar, line: 0 });
     expect(r.state.turn).toBe(1);
@@ -229,7 +229,7 @@ describe("elevators and the Rental Car line", () => {
     const others = (st: GameState) => { place(st, 1, 1, 5); place(st, 2, 1, 5); };
     const lap = (st: GameState) => { others(st); st = rollWith(st, 1, 2).state; others(st); return rollWith(st, 1, 2).state; };
     const s = newGame(3);
-    place(s, 0, 2, 21);
+    place(s, 0, 2, 5);
     let st = roll(s, 3).state; // seat 0 in line
     st = lap(st);
     expect(st.turn).toBe(0);
@@ -245,7 +245,7 @@ describe("elevators and the Rental Car line", () => {
     expect(r.state.players[0].idx).toBe(CORNERS[1].rentcar + 7);
     // doubles right away
     const s2 = newGame(3);
-    place(s2, 0, 2, 21);
+    place(s2, 0, 2, 5);
     const t = lap(roll(s2, 3).state);
     const out = rollWith(t, 2, 2);
     expect(out.state.players[0].line).toBeNull();
@@ -297,10 +297,10 @@ describe("lottery and casinos", () => {
 describe("Stock Market cards", () => {
   const stock = (id: number, setup?: (s: GameState) => void) => {
     const s = newGame(3);
-    place(s, 0, 2, 7);
+    place(s, 0, 2, 19);
     setup?.(s);
     s.stockDeck = [id, ...s.stockDeck.filter((x) => x !== id)];
-    return roll(s, 3); // level 2 Stock Market at idx 10
+    return roll(s, 3); // level 2 Stock Market at idx 22
   };
   it("pays gains and takes losses into the lottery fund", () => {
     const gain = stock(6);
@@ -323,7 +323,7 @@ describe("Stock Market cards", () => {
   });
   it("roll cards: gamble (one roll), bull gain and bear loss at 100x", () => {
     const s = newGame(3);
-    place(s, 0, 2, 7);
+    place(s, 0, 2, 19);
     s.stockDeck = [0, ...s.stockDeck.filter((x) => x !== 0)];
     dice(s, 1, 2);
     let r = applyAction(s, 0, { type: "roll" }, T0); // movement 3, then the card roll uses the next dice
@@ -332,7 +332,7 @@ describe("Stock Market cards", () => {
     const expected = cardRoll % 2 === 0 ? 100 * cardRoll : -100 * cardRoll;
     expect(r.state.players[0].cash).toBe(3500 + expected);
     const s2 = newGame(3);
-    place(s2, 0, 2, 7);
+    place(s2, 0, 2, 19);
     s2.stockDeck = [13, ...s2.stockDeck.filter((x) => x !== 13)];
     r = roll(s2, 3);
     const t = (r.events.filter((e) => e.type === "dice")[1] as { total: number }).total;
@@ -612,7 +612,7 @@ describe("debts and the end", () => {
     b.props[d("seattle-rainier-avenue")].b = 1;
     b.supply.gas = 15;
     setCash(b, 0, 10);
-    place(b, 0, 2, 7);
+    place(b, 0, 2, 19);
     b.stockDeck = [15, ...b.stockDeck.filter((x) => x !== 15)]; // pay $600
     const rb = roll(b, 3);
     expect(rb.state.players[0].alive).toBe(false);

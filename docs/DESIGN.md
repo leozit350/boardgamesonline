@@ -1108,9 +1108,8 @@ mortgaged deeds and gas / mall / skyscraper icons are on the cells.
 
 ### Three Tiers: assumptions
 
-- The level-2 transcription lists the corners as Pay Day, Elevator, Atlantic City, Rent a Car in the
-  direction of play; we follow that order and only the Elevator corners line up, other level-2 corners
-  do not sit above matching corners (possible direction ambiguity in the source).
+- All three levels run clockwise from Pay Day with matching corners stacked (Pay Day, Rent a Car,
+  Lottery / Atlantic City / Las Vegas, Elevator), as confirmed by photos of the stacked boards.
 - Powell Street's skyscraper cost is kept at $200 as transcribed (marked uncertain in the source);
   the utilities' mortgage is $100.
 - The roller-coaster Stock Market card is a single roll. Card and fee losses go to the lottery fund.
