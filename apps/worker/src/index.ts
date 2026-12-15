@@ -6,7 +6,7 @@
 //
 // Some Up Ship (packages/some-up-ship-engine/src/protocol.ts), DOs SusRoom (one per code) / SusLobby (singleton):
 //   GET  /                                    health text
-//   GET  /api/stats                           -> { games: { "some-up-ship": {...}, "art": {...}, "skyline": {...}, "life-lanes": { playersOnline, joinable } } }
+//   GET  /api/stats                           -> { games: { "some-up-ship": {...}, "art": {...}, "skyline": {...}, "life-lanes": {...}, "three-tiers": { playersOnline, joinable } } }
 //   POST /api/some-up-ship/quickplay          body { playerId?, fresh?, numPlayers? } -> { code }
 //   GET  /api/some-up-ship/lobby              -> { joinable, playersOnline }
 //   POST /api/some-up-ship/rooms              body { playerId?, isPublic, numPlayers, botLevel? } -> { code }
@@ -18,6 +18,8 @@
 // /api/skyline/... (numPlayers 2..6; POST /rooms also takes `rounds`), and "skyline" in /api/stats.
 // Life Lanes (packages/life-lanes-engine/src/protocol.ts), DOs LifeRoom / LifeLobby: the same routes under
 // /api/life-lanes/... (numPlayers 2..4, optional `years` on room creation), and "life-lanes" in /api/stats.
+// Three Tiers (packages/three-tiers-engine/src/protocol.ts), DOs TiersRoom / TiersLobby: the same routes under
+// /api/three-tiers/... (numPlayers 2..8, optional `variant` and `rounds` on room creation), and "three-tiers" in /api/stats.
 // `playerId` (the client's random id) lets the server reserve a seat for 30 s before the socket opens.
 // CORS origins come from env ALLOWED_ORIGINS (comma separated, "*" allowed).
 
@@ -32,6 +34,9 @@ import { isBotLevel as isSkyBotLevel, isPlayerCount as isSkyPlayerCount } from "
 import { isRoundOption } from "@bgo/skyline-engine";
 import { QUICKPLAY_PLAYERS as LL_QUICKPLAY_PLAYERS } from "./life-lanes/lobby";
 import { isBotLevel as isLlBotLevel, isPlayerCount as isLlPlayerCount, isYears as isLlYears } from "./life-lanes/room";
+import { QUICKPLAY_PLAYERS as TT_QUICKPLAY_PLAYERS } from "./three-tiers/lobby";
+import { isBotLevel as isTtBotLevel, isPlayerCount as isTtPlayerCount } from "./three-tiers/room";
+import { isRoundOption as isTtRoundOption, isVariant as isTtVariant } from "@bgo/three-tiers-engine";
 
 export { SusRoom } from "./some-up-ship/room";
 export { SusLobby } from "./some-up-ship/lobby";
@@ -41,6 +46,8 @@ export { SkylineRoom } from "./skyline/room";
 export { SkylineLobby } from "./skyline/lobby";
 export { LifeRoom } from "./life-lanes/room";
 export { LifeLobby } from "./life-lanes/lobby";
+export { TiersRoom } from "./three-tiers/room";
+export { TiersLobby } from "./three-tiers/lobby";
 
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const allow = originAllowed(env, req.headers.get("Origin"));
@@ -73,6 +80,7 @@ const SUS = "/api/some-up-ship";
 const ART = "/api/art";
 const SKY = "/api/skyline";
 const LL = "/api/life-lanes";
+const TT = "/api/three-tiers";
 
 /** Art routes (same shape as Some Up Ship's); null when the path is not one of them. */
 async function artRoutes(req: Request, env: Env, path: string, cors: Record<string, string>): Promise<Response | null> {
@@ -235,6 +243,61 @@ async function lifeLanesRoutes(req: Request, env: Env, path: string, cors: Recor
   return null;
 }
 
+/** Three Tiers routes (same shape as Skyline's, plus `variant` on room creation); null when the path is not one of them. */
+async function threeTiersRoutes(req: Request, env: Env, path: string, cors: Record<string, string>): Promise<Response | null> {
+  if (path === `${TT}/quickplay` && req.method === "POST") {
+    const body = await readBody(req);
+    if (body.playerId !== undefined && !validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+    let n = TT_QUICKPLAY_PLAYERS;
+    if (body.numPlayers !== undefined) {
+      if (!isTtPlayerCount(body.numPlayers)) return json({ error: "bad_num_players" }, 400, cors);
+      n = body.numPlayers;
+    }
+    const lobby = env.TIERS_LOBBY.get(env.TIERS_LOBBY.idFromName("lobby"));
+    const code = await lobby.quickplay((body.playerId as string | undefined) ?? null, body.fresh === true, n);
+    return json({ code }, 200, cors);
+  }
+
+  if (path === `${TT}/lobby` && req.method === "GET") {
+    return json(await env.TIERS_LOBBY.get(env.TIERS_LOBBY.idFromName("lobby")).stats(), 200, cors);
+  }
+
+  if (path === `${TT}/rooms` && req.method === "POST") {
+    const body = await readBody(req);
+    if (body.playerId !== undefined && !validPlayerId(body.playerId)) return json({ error: "bad_player_id" }, 400, cors);
+    const n = body.numPlayers === undefined ? TT_QUICKPLAY_PLAYERS : body.numPlayers;
+    if (!isTtPlayerCount(n)) return json({ error: "bad_num_players" }, 400, cors);
+    if (body.botLevel !== undefined && !isTtBotLevel(body.botLevel)) return json({ error: "bad_bot_level" }, 400, cors);
+    if (body.variant !== undefined && !isTtVariant(body.variant)) return json({ error: "bad_variant" }, 400, cors);
+    if (body.rounds !== undefined && !isTtRoundOption(body.rounds)) return json({ error: "bad_rounds" }, 400, cors);
+    const playerId = (body.playerId as string | undefined) ?? null;
+    for (let i = 0; i < 8; i++) {
+      const code = generateCode();
+      const room = env.TIERS_ROOM.get(env.TIERS_ROOM.idFromName(code));
+      const ok = await room.init({ code, isPublic: body.isPublic === true, numPlayers: n, hostId: playerId, reservePlayerId: playerId, startNow: false, botLevel: body.botLevel as never, variant: body.variant as never, rounds: body.rounds as number | undefined });
+      if (ok) return json({ code }, 200, cors);
+    }
+    return json({ error: "no_code" }, 503, cors);
+  }
+
+  const rm = path.match(/^\/api\/three-tiers\/rooms\/([^/]+)(\/ws)?$/);
+  if (rm && req.method === "GET") {
+    const code = decodeURIComponent(rm[1]).toUpperCase();
+    if (!CODE_RE.test(code)) return json({ error: "not_found" }, 404, cors);
+    const stub = env.TIERS_ROOM.get(env.TIERS_ROOM.idFromName(code));
+    if (rm[2]) {
+      if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426, cors);
+      const origin = req.headers.get("Origin");
+      if (origin && !originAllowed(env, origin)) return json({ error: "origin_not_allowed" }, 403, cors);
+      return stub.fetch(req);
+    }
+    const info = await stub.info();
+    if (!info) return json({ error: "not_found" }, 404, cors);
+    return json(info, 200, cors);
+  }
+  return null;
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -266,6 +329,11 @@ export default {
           games["life-lanes"] = await env.LL_LOBBY.get(env.LL_LOBBY.idFromName("lobby")).stats();
         } catch (e) {
           console.error("life-lanes stats failed", e);
+        }
+        try {
+          games["three-tiers"] = await env.TIERS_LOBBY.get(env.TIERS_LOBBY.idFromName("lobby")).stats();
+        } catch (e) {
+          console.error("three-tiers stats failed", e);
         }
         return json({ games }, 200, cors);
       }
@@ -331,6 +399,11 @@ export default {
 
       if (path.startsWith(LL + "/")) {
         const r = await lifeLanesRoutes(req, env, path, cors);
+        if (r) return r;
+      }
+
+      if (path.startsWith(TT + "/")) {
+        const r = await threeTiersRoutes(req, env, path, cors);
         if (r) return r;
       }
 

@@ -13,6 +13,7 @@
     "@bgo/skyline-engine": "*",
     "@bgo/life-lanes-engine": "*",
     "@bgo/some-up-ship-engine": "*",
+    "@bgo/three-tiers-engine": "*",
     "preact": "^11.2.0"
   },
   "devDependencies": {

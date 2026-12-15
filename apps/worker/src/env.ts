@@ -6,6 +6,8 @@ import type { SkylineLobby } from "./skyline/lobby";
 import type { SkylineRoom } from "./skyline/room";
 import type { LifeLobby } from "./life-lanes/lobby";
 import type { LifeRoom } from "./life-lanes/room";
+import type { TiersLobby } from "./three-tiers/lobby";
+import type { TiersRoom } from "./three-tiers/room";
 
 export interface Env {
   SUS_ROOM: DurableObjectNamespace<SusRoom>;
@@ -16,6 +18,8 @@ export interface Env {
   SKY_LOBBY: DurableObjectNamespace<SkylineLobby>;
   LL_ROOM: DurableObjectNamespace<LifeRoom>;
   LL_LOBBY: DurableObjectNamespace<LifeLobby>;
+  TIERS_ROOM: DurableObjectNamespace<TiersRoom>;
+  TIERS_LOBBY: DurableObjectNamespace<TiersLobby>;
   /** Comma-separated CORS origins ("*" allowed). Production values are passed at deploy time. */
   ALLOWED_ORIGINS?: string;
   /** Optional test overrides (milliseconds, as strings). */
